@@ -6,8 +6,17 @@
 
 .. function:: getParamValue(tag)
 
-   Return the value of a parameter
+   Return the current value of a parameter.
 
-   ==============================   ===========================================================================
-   ``tag`` |int|                    integer tag identifying the parameter.
-   ==============================   ===========================================================================
+   =============   ============================================================
+   ``tag`` |int|   integer tag identifying the parameter.
+   =============   ============================================================
+
+Examples
+--------
+
+Example:
+
+.. code-block:: python
+
+   E = ops.getParamValue(1)

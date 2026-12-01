@@ -1,0 +1,84 @@
+# Build the Sphinx documentation and publish it with GitHub Pages.
+#
+# One-time setup (repository on GitHub): Settings -> Pages -> Build and deployment -> Source: "GitHub Actions".
+# The site is then available at https://<user>.github.io/<repository>/ (for this fork:
+# https://mgrubisic.github.io/OpenSeesPyDoc/) a minute or two after every push to the master branch.
+# Pull requests and other branches are only built (to check that the documentation builds), not published.
+name: Documentation
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install the requirements
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Build the HTML documentation
+        # The warnings are kept in a log (and shown in the job summary) but do not fail the build.
+        run: |
+          sphinx-build -b html --keep-going -w sphinx-warnings.log . _build/html || true
+          test -f _build/html/index.html
+          touch _build/html/.nojekyll
+          {
+            echo "### Sphinx warnings"
+            echo '```'
+            tail -n 100 sphinx-warnings.log || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the warning log
+        uses: actions/upload-artifact@v4
+        with:
+          name: sphinx-warnings
+          path: sphinx-warnings.log
+          if-no-files-found: ignore
+
+      - name: Set up GitHub Pages
+        if: github.event_name != 'pull_request'
+        uses: actions/configure-pages@v5
+
+      - name: Upload the site
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _build/html
+
+  deploy:
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

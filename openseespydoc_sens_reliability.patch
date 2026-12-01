@@ -1,0 +1,2802 @@
+diff --git a/.github/workflows/docs.yml b/.github/workflows/docs.yml
+new file mode 100644
+index 0000000..f707877
+--- /dev/null
++++ b/.github/workflows/docs.yml
+@@ -0,0 +1,84 @@
++# Build the Sphinx documentation and publish it with GitHub Pages.
++#
++# One-time setup (repository on GitHub): Settings -> Pages -> Build and deployment -> Source: "GitHub Actions".
++# The site is then available at https://<user>.github.io/<repository>/ (for this fork:
++# https://mgrubisic.github.io/OpenSeesPyDoc/) a minute or two after every push to the master branch.
++# Pull requests and other branches are only built (to check that the documentation builds), not published.
++name: Documentation
++
++on:
++  push:
++    branches: [master]
++  pull_request:
++  workflow_dispatch:
++
++permissions:
++  contents: read
++
++concurrency:
++  group: pages-${{ github.ref }}
++  cancel-in-progress: true
++
++jobs:
++  build:
++    runs-on: ubuntu-latest
++    steps:
++      - name: Check out the repository
++        uses: actions/checkout@v4
++
++      - name: Set up Python
++        uses: actions/setup-python@v5
++        with:
++          python-version: "3.12"
++          cache: pip
++          cache-dependency-path: requirements.txt
++
++      - name: Install the requirements
++        run: |
++          python -m pip install --upgrade pip
++          pip install -r requirements.txt
++
++      - name: Build the HTML documentation
++        # The warnings are kept in a log (and shown in the job summary) but do not fail the build.
++        run: |
++          sphinx-build -b html --keep-going -w sphinx-warnings.log . _build/html || true
++          test -f _build/html/index.html
++          touch _build/html/.nojekyll
++          {
++            echo "### Sphinx warnings"
++            echo '```'
++            tail -n 100 sphinx-warnings.log || true
++            echo '```'
++          } >> "$GITHUB_STEP_SUMMARY"
++
++      - name: Upload the warning log
++        uses: actions/upload-artifact@v4
++        with:
++          name: sphinx-warnings
++          path: sphinx-warnings.log
++          if-no-files-found: ignore
++
++      - name: Set up GitHub Pages
++        if: github.event_name != 'pull_request'
++        uses: actions/configure-pages@v5
++
++      - name: Upload the site
++        if: github.event_name != 'pull_request'
++        uses: actions/upload-pages-artifact@v3
++        with:
++          path: _build/html
++
++  deploy:
++    if: github.event_name != 'pull_request'
++    needs: build
++    runs-on: ubuntu-latest
++    permissions:
++      pages: write
++      id-token: write
++    environment:
++      name: github-pages
++      url: ${{ steps.deployment.outputs.page_url }}
++    steps:
++      - name: Deploy to GitHub Pages
++        id: deployment
++        uses: actions/deploy-pages@v4
+diff --git a/.readthedocs.yaml b/.readthedocs.yaml
+index 8933d40..06e60ce 100644
+--- a/.readthedocs.yaml
++++ b/.readthedocs.yaml
+@@ -9,27 +9,20 @@ build:
+   os: ubuntu-22.04
+   tools:
+     python: "3.12"
+-    # You can also specify other tool versions:
+-    # nodejs: "20"
+-    # rust: "1.70"
+-    # golang: "1.20"
+ 
+-# Build documentation in the "docs/" directory with Sphinx
++# Build documentation with Sphinx (conf.py is in the root of the repository)
+ sphinx:
+   configuration: conf.py
+-  # You can configure Sphinx to use a different builder, for instance use the dirhtml builder for simpler URLs
+-  # builder: "dirhtml"
+-  # Fail on all warnings to avoid broken references
+-  # fail_on_warning: true
++  # The documentation has pre-existing warnings, so the build is not failed on them.
++  # Set to true to keep new warnings (broken references, bad tables) out of the documentation.
++  fail_on_warning: false
+ 
+-# Optionally build your docs in additional formats such as PDF and ePub
++# Also build a PDF and an ePub. Remove the lines to build only the HTML.
+ # formats:
+ #   - pdf
+ #   - epub
+ 
+-# Optional but recommended, declare the Python requirements required
+-# to build your documentation
+-# See https://docs.readthedocs.io/en/stable/guides/reproducible-builds.html
++# Python requirements needed to build the documentation
+ python:
+   install:
+-    - requirements: requirements.txt
+\ No newline at end of file
++    - requirements: requirements.txt
+diff --git a/README.md b/README.md
+index 31edb37..babd635 100644
+--- a/README.md
++++ b/README.md
+@@ -11,3 +11,30 @@ viewed at [here](https://openseespydoc.readthedocs.io/en/latest/).
+ Any modeling issues and bugs in
+ should be reported on
+ the [OpenSeesPy Forum](https://opensees.berkeley.edu/community/viewforum.php?f=12).
++
++
++## Publishing this documentation from a fork
++
++The documentation is built with Sphinx (`conf.py` in the repository root) and can be published in two ways.
++Both are configured in this repository.
++
++### GitHub Pages (workflow `.github/workflows/docs.yml`)
++
++1. On GitHub open **Settings -> Pages -> Build and deployment** and set **Source** to **GitHub Actions** (once).
++2. Push to the `master` branch. The workflow builds the HTML and deploys it; the address is
++   `https://<user>.github.io/<repository>/` (for the fork `mgrubisic/OpenSeesPyDoc`:
++   <https://mgrubisic.github.io/OpenSeesPyDoc/>).
++3. Pull requests are only built, not deployed. Sphinx warnings are shown in the job summary of the run.
++
++### Read the Docs (`.readthedocs.yaml`)
++
++1. Sign in to <https://app.readthedocs.org/> with the GitHub account and choose **Add project** -> the fork.
++2. Read the Docs reads `.readthedocs.yaml` (Python 3.12, `requirements.txt`, `conf.py`) and builds on every push.
++   Enable **Build pull requests** in the project's **Settings -> Advanced** to get a preview for each pull request.
++
++### Local preview
++
++```
++pip install -r requirements.txt sphinx-autobuild
++sphinx-autobuild . _build/html
++```
+diff --git a/pyExamples/ReliabilityBarFOSM.py b/pyExamples/ReliabilityBarFOSM.py
+new file mode 100644
+index 0000000..9ac9e9c
+--- /dev/null
++++ b/pyExamples/ReliabilityBarFOSM.py
+@@ -0,0 +1,42 @@
++"""
++FOSM analysis of a bar with random resistance R and random load effect S.
++
++* R is normal, mean 2000, standard deviation 135
++* S is normal, mean 1700, standard deviation 200
++
++Three limit-state functions, which describe the same failure event:
++
++    g1 = R - S,    g2 = log(R) - log(S),    g3 = R**2 - S**2
++
++Adapted from EXAMPLES/Reliability/bar.py of the OpenSees repository.
++
++Reference result for g1 (independent random variables): beta = (2000 - 1700)/sqrt(135**2 + 200**2) = 1.243
++and pf = Phi(-beta) = 0.107. The three functions give different first order results because FOSM
++linearizes the function at the mean values, and so depends on how the limit state is written
++(the lack of invariance of the first order second moment method).
++"""
++import openseespy.opensees as ops
++
++ops.wipe()
++ops.wipeReliability()
++ops.model('basic', '-ndm', 1)
++
++R = 2000.0
++S = 1700.0
++
++ops.randomVariable(1, 'normal', '-mean', R, '-stdv', 135.0)
++ops.randomVariable(2, 'normal', '-mean', S, '-stdv', 200.0)
++
++ops.parameter(1, 'randomVariable', 1)
++ops.parameter(2, 'randomVariable', 2)
++
++ops.performanceFunction(1, 'par[1]-par[2]')
++ops.performanceFunction(2, 'log(par[1])-log(par[2])')
++ops.performanceFunction(3, 'pow(par[1],2)-pow(par[2],2)')
++
++ops.functionEvaluator('Python')
++ops.gradientEvaluator('FiniteDifference')
++ops.probabilityTransformation('Nataf')
++
++ops.runFOSMAnalysis('ReliabilityBarFOSM.out')
++print('See ReliabilityBarFOSM.out for the reliability index of each limit-state function.')
+diff --git a/pyExamples/ReliabilityPortalFrameFORM.py b/pyExamples/ReliabilityPortalFrameFORM.py
+new file mode 100644
+index 0000000..a91aaed
+--- /dev/null
++++ b/pyExamples/ReliabilityPortalFrameFORM.py
+@@ -0,0 +1,117 @@
++"""
++FORM analysis of a steel portal frame with random material, load and shape parameters.
++
++* Random variables: elastic modulus E of the two columns (one random variable that is mapped to
++  both columns with ``addToParameter``), the horizontal load P at node 2, the x-coordinate of node 1
++  (a shape parameter; standard normal, so it is a perturbation of the coordinate) and the intensity w
++  of the uniformly distributed load on the girder.
++* The response variable is the horizontal displacement of node 2, defined by a parameter with ``'node', 2, 'disp', 1``.
++* Limit-state function: g = 0.15 - U, the horizontal displacement of node 2 must not exceed 0.15.
++* The gradients are computed with the direct differentiation method (``'Implicit'`` gradient evaluator).
++
++Adapted from EXAMPLES/Reliability/portalframe.py of the OpenSees repository.
++"""
++import openseespy.opensees as ops
++
++ops.model('basic', '-ndm', 2, '-ndf', 3)
++
++ops.node(1, 0, 0)
++ops.node(2, 0, 144)
++ops.node(3, 240, 144)
++ops.node(4, 240, 0)
++
++ops.fix(1, 1, 1, 1)
++ops.fix(4, 1, 1, 1)
++
++E = 30000.0
++Ag = 25.0
++Ig = 1500.0
++Ac = 29.0
++Ic = 2000.0
++
++gsecTag = 1
++ops.section("Elastic", gsecTag, E, Ag, Ig)
++
++csecTag = 2
++ops.section("Elastic", csecTag, E, Ac, Ic)
++
++transfTag = 1
++ops.geomTransf("Linear", transfTag)
++
++N = 3
++
++gbiTag = 1
++ops.beamIntegration("Lobatto", gbiTag, gsecTag, N)
++cbiTag = 2
++ops.beamIntegration("Lobatto", cbiTag, csecTag, N)
++
++leftColTag = 1
++ops.element("forceBeamColumn", leftColTag, 1, 2, transfTag, cbiTag)
++girderTag = 2
++ops.element("forceBeamColumn", girderTag, 2, 3, transfTag, gbiTag)
++rightColTag = 3
++ops.element("forceBeamColumn", rightColTag, 3, 4, transfTag, cbiTag)
++
++P = 25.0
++w = 1.0e-1
++
++tsTag = 1
++ops.timeSeries("Constant", tsTag)
++
++patternTag = 1
++ops.pattern("Plain", patternTag, tsTag)
++
++ops.load(2, P, 0, 0)
++ops.eleLoad("-ele", girderTag, "-type", "beamUniform", -w)
++
++ops.analysis("Static")
++
++ops.randomVariable(62, 'lognormal', '-mean', E, '-stdv', 0.1*E)
++ops.randomVariable(32, 'normal', '-mean', P, '-stdv', 0.2*P)
++ops.randomVariable(89, 'normal', '-mean', 0, '-stdv', 1)
++ops.randomVariable(41, 'normal', '-mean', -w, '-stdv', abs(0.2*w))
++
++ops.parameter(12, 'randomVariable', 62,
++              "element", leftColTag, "E")
++ops.addToParameter(12, 'element', rightColTag, "E")
++ops.parameter(25, 'randomVariable', 32,
++              "loadPattern", patternTag,
++              "loadAtNode", 2, 1)
++ops.parameter(3, 'randomVariable', 89,
++              "node", 1, "coord", 1)
++ops.parameter(45, 'randomVariable', 41,
++              "loadPattern", patternTag,
++              "elementLoad", girderTag, "wy")
++ops.parameter(23, "node", 2, "disp", 1)
++
++ops.performanceFunction(76, "0.15-par[23]")
++# The 'Implicit' gradient evaluator needs one gradient expression for every random variable.
++# d(g)/d(parameter) = -d(U)/d(parameter), which is the DDM sensitivity of the displacement.
++for rv in ops.getRVTags():
++    ops.gradPerformanceFunction(76, rv, f"-ops.sensNodeDisp(2, 1, {ops.getRVParamTag(rv)})")
++
++ops.sensitivityAlgorithm("-computeAtEachStep")
++
++ops.randomNumberGenerator('CStdLib')
++ops.probabilityTransformation('Nataf', "-print", 3)
++ops.reliabilityConvergenceCheck('Standard', "-e1", 1e-2,
++                                "-e2", 1e-2, "-print", 1)
++ops.functionEvaluator('Python', "-file", "ops.analyze(1)")
++ops.gradientEvaluator('Implicit')
++ops.searchDirection('iHLRF')
++ops.meritFunctionCheck('AdkZhang', "-multi", 2.0, "-add", 50.0,
++                       "-factor", 0.5)
++# The Armijo rule below is an alternative to the fixed step. The command that is issued last is the one used.
++# ops.stepSizeRule('Armijo', "-maxNum", 10, "-base", 0.5, "-initial", 0.3, 5)
++ops.stepSizeRule('Fixed', "-stepSize", 1.0)
++ops.startPoint('Mean')
++ops.findDesignPoint('StepSearch', "-maxNumIter", 30)
++
++ops.runFORMAnalysis('portalframe.out')
++
++for perf in ops.getLSFTags():
++    print(f"Performance Function {perf}")
++    print(f"beta = {ops.betaFORM[perf]:.7f}")
++    for rv in ops.getRVTags():
++        print(
++            f"\t x*({rv}) = {ops.designPointXFORM[perf, rv]:7.4f}, alpha({rv}) = {ops.alphaFORM[perf, rv]:7.4f}, gamma({rv}) = {ops.gammaFORM[perf, rv]}")
+diff --git a/pyExamples/ReliabilityToyFORM.py b/pyExamples/ReliabilityToyFORM.py
+new file mode 100644
+index 0000000..846411f
+--- /dev/null
++++ b/pyExamples/ReliabilityToyFORM.py
+@@ -0,0 +1,55 @@
++"""
++FORM analysis of a limit-state function that only depends on the random variables.
++
++    g(X1, X2) = X1**2 - 2*X2
++
++* X1 is lognormal with mean 10 and standard deviation 2.
++* X2 is Gumbel (largest value) with mean 20 and standard deviation 5.
++* The correlation coefficient of X1 and X2 is 0.5 (Nataf transformation).
++
++No finite element model is needed. The structure of the script is the same as for a finite
++element reliability analysis: random variables -> parameters -> limit-state function ->
++function / gradient evaluators -> design point search -> FORM analysis.
++
++Reference result (independent check with NumPy / SciPy and the Nataf transformation):
++beta = 2.686, pf = 3.6e-3. A Monte Carlo simulation with the same random variables gives
++pf = 4.1e-3, which indicates the error of the linearization at the design point.
++"""
++import openseespy.opensees as ops
++
++ops.wipe()
++ops.wipeReliability()
++ops.model('basic', '-ndm', 1)   # the domain is needed for the parameters
++
++# --- random variables and their correlation
++ops.randomVariable(1, 'lognormal', '-mean', 10.0, '-stdv', 2.0)
++ops.randomVariable(2, 'gumbel', '-mean', 20.0, '-stdv', 5.0)
++ops.correlate(1, 2, 0.5)
++ops.probabilityTransformation('Nataf')
++
++# --- parameters: carry the value of each random variable into the limit-state function
++ops.parameter(1, 'randomVariable', 1)
++ops.parameter(2, 'randomVariable', 2)
++
++# --- limit-state function and its gradient
++ops.performanceFunction(1, 'par[1]**2 - 2*par[2]')
++ops.gradPerformanceFunction(1, 1, '2*par[1]')
++ops.gradPerformanceFunction(1, 2, '-2')
++
++# --- evaluators and the design point search
++ops.functionEvaluator('Python')
++ops.gradientEvaluator('Implicit')      # use the expressions above; 'FiniteDifference' gives the same answer
++ops.startPoint('Mean')
++ops.stepSizeRule('Fixed', '-stepSize', 1.0)
++ops.searchDirection('iHLRF')
++ops.reliabilityConvergenceCheck('Standard', '-e1', 1.0e-6, '-e2', 1.0e-6, '-print', 0)
++ops.findDesignPoint('StepSearch', '-maxNumIter', 30)
++
++# --- FORM
++ops.runFORMAnalysis('ReliabilityToyFORM.out')
++
++print('beta   =', ops.betaFORM[1])
++print('pf     =', ops.pfFORM[1])
++for rv in ops.getRVTags():
++    print(f'RV {rv}: x* = {ops.designPointXFORM[1, rv]:.4f}, u* = {ops.designPointUFORM[1, rv]:.4f}, '
++          f'alpha = {ops.alphaFORM[1, rv]:.4f}, gamma = {ops.gammaFORM[1, rv]:.4f}')
+diff --git a/pyExamples/ReliabilityTrussFORM.py b/pyExamples/ReliabilityTrussFORM.py
+new file mode 100644
+index 0000000..3254e00
+--- /dev/null
++++ b/pyExamples/ReliabilityTrussFORM.py
+@@ -0,0 +1,86 @@
++"""
++FORM, FOSM and importance sampling analysis of a truss element with a bilinear steel material.
++
++* A truss element of length 144 in. is loaded by a horizontal force at the free node. The load
++  is applied in 55 load steps (load factor 55, i.e. P = 55 * 25 kip).
++* Random variables (lognormal, coefficient of variation 0.1): elastic modulus E (mean 30000 ksi),
++  cross-sectional area A (mean 25 in2) and yield strength fy (mean 50 ksi).
++* Limit-state function: g = 5.5 - U, the displacement U of the free node must stay below 5.5 in.
++* The response gradients are computed with the direct differentiation method (DDM) at every step
++  of the analysis (``-computeAtEachStep``), the function evaluator runs the analysis.
++
++Adapted from EXAMPLES/Reliability/truss2.py of the OpenSees repository.
++
++Note: with the mean values the displacement is about 7.5 in. (g < 0 at the mean point), so the
++model is already in the failure domain at the mean point. An independent check with NumPy / SciPy
++gives a design point at a distance of about 0.254 from the origin of the standard normal space
++(the reliability index is therefore about -0.25: the sign is negative if g < 0 at the mean point).
++The design point is about E = 29853, A = 25.34 and fy = 50.62.
++"""
++import openseespy.opensees as ops
++
++ops.wipe()
++ops.wipeReliability()
++ops.model('basic', '-ndm', 2, '-ndf', 2)
++
++# --- model
++L = 144.0
++ops.node(1, 0.0, 0.0)
++ops.node(2, L, 0.0)
++ops.fix(1, 1, 1)
++ops.fix(2, 0, 1)
++
++E = 30000.0
++A = 25.0
++fy = 50.0
++ops.uniaxialMaterial('Hardening', 1, E, fy, 0.0, 100.0)   # E, sigmaY, H_iso, H_kin
++ops.element('truss', 1, 1, 2, A, 1)
++
++P = 25.0
++ops.timeSeries('Linear', 1)
++ops.pattern('Plain', 1, 1)
++ops.load(2, P, 0.0)
++
++ops.analysis('Static')
++
++# --- random variables (tags need not be consecutive)
++ops.randomVariable(62, 'lognormal', '-mean', E, '-stdv', 0.1*E)
++ops.randomVariable(25, 'lognormal', '-mean', A, '-stdv', 0.1*A)
++ops.randomVariable(33, 'lognormal', '-mean', fy, '-stdv', 0.1*fy)
++
++# --- parameters: each connects one random variable with one value in the model
++ops.parameter(12, 'randomVariable', 62, 'element', 1, 'E')
++ops.parameter(13, 'randomVariable', 25, 'element', 1, 'A')
++ops.parameter(14, 'randomVariable', 33, 'element', 1, 'fy')
++
++# --- limit-state function of a finite element response: g = 5.5 - U
++ops.performanceFunction(76, '5.5 - ops.nodeDisp(2, 1)')
++
++# --- sensitivity and reliability tools
++ops.sensitivityAlgorithm('-computeAtEachStep')
++ops.randomNumberGenerator('CStdLib')
++ops.probabilityTransformation('Nataf', '-print', 0)
++ops.reliabilityConvergenceCheck('Standard', '-e1', 1e-2, '-e2', 1e-2, '-print', 1)
++ops.functionEvaluator('Python', '-file', 'ops.analyze(55)')
++ops.gradientEvaluator('FiniteDifference')     # or 'Implicit' together with gradPerformanceFunction
++ops.searchDirection('iHLRF')
++ops.meritFunctionCheck('AdkZhang', '-multi', 2.0, '-add', 10.0, '-factor', 0.5)   # used only by an Armijo step size rule
++ops.stepSizeRule('Fixed', '-stepSize', 1.0)
++ops.startPoint('Mean')
++ops.findDesignPoint('StepSearch', '-maxNumIter', 15, '-printDesignPointX', 'designPointX.out')
++
++# --- FORM
++ops.runFORMAnalysis('ReliabilityTrussFORM.out')
++for lsf in ops.getLSFTags():
++    print(f'Limit-state function {lsf}: beta = {ops.betaFORM[lsf]:.4f}, pf = {ops.pfFORM[lsf]:.4e}')
++    for rv in ops.getRVTags():
++        print(f'   RV {rv}: x* = {ops.designPointXFORM[lsf, rv]:.4f}, alpha = {ops.alphaFORM[lsf, rv]:.4f}')
++
++# --- FOSM
++ops.runFOSMAnalysis('ReliabilityTrussFOSM.out')
++
++# --- importance sampling. Samples are centered at the start values of the random variables (here the mean values);
++#     to center them at the FORM design point, write the design point (one value per random variable, in
++#     the order of definition) to a file and read it with startPoint('-file', filename).
++ops.runImportanceSamplingAnalysis('ReliabilityTrussSIM1.out', '-type', 'failureProbability',
++                                  '-variance', 1.0, '-maxNum', 5000, '-targetCOV', 0.01, '-print', 0)
+diff --git a/pyExamples/SensitivityTrussDDM.py b/pyExamples/SensitivityTrussDDM.py
+new file mode 100644
+index 0000000..e91ea06
+--- /dev/null
++++ b/pyExamples/SensitivityTrussDDM.py
+@@ -0,0 +1,61 @@
++"""
++Response sensitivity of an elastic truss: DDM compared with a finite difference and with the exact derivative.
++
++A truss element (length L, area A, elastic modulus E) is loaded by an axial force P at the free node.
++The displacement of the free node is
++
++    U = P*L/(E*A)     ->     dU/dE = -U/E,    dU/dA = -U/A,    dU/dP = U/P
++
++The sensitivities with respect to E and A are computed with the direct differentiation method
++(``sensitivityAlgorithm`` + ``sensNodeDisp``) and compared with a forward finite difference
++that re-runs the model with a perturbed value and with the exact derivative above.
++"""
++import openseespy.opensees as ops
++
++L, A, E, P = 144.0, 25.0, 30000.0, 25.0
++
++
++def run(E=E, A=A, ddm=False):
++    """Build and analyze the model in one load step. Returns U (and dU/dE, dU/dA if ddm)."""
++    ops.wipe()
++    ops.model('basic', '-ndm', 2, '-ndf', 2)
++    ops.node(1, 0.0, 0.0)
++    ops.node(2, L, 0.0)
++    ops.fix(1, 1, 1)
++    ops.fix(2, 0, 1)
++    ops.uniaxialMaterial('Elastic', 1, E)
++    ops.element('truss', 1, 1, 2, A, 1)
++    ops.timeSeries('Linear', 1)
++    ops.pattern('Plain', 1, 1)
++    ops.load(2, P, 0.0)
++
++    if ddm:
++        ops.parameter(1, 'element', 1, 'E')   # parameter 1: elastic modulus of the material of element 1
++        ops.parameter(2, 'element', 1, 'A')   # parameter 2: cross-sectional area of element 1
++
++    ops.constraints('Plain')
++    ops.numberer('Plain')
++    ops.system('BandGeneral')
++    ops.test('NormDispIncr', 1.0e-12, 10)
++    ops.algorithm('Newton')
++    ops.integrator('LoadControl', 1.0)
++    ops.analysis('Static')
++    if ddm:
++        ops.sensitivityAlgorithm('-computeAtEachStep')   # sensitivities are computed at the end of each step
++
++    ops.analyze(1)
++    U = ops.nodeDisp(2, 1)
++    if ddm:
++        return U, ops.sensNodeDisp(2, 1, 1), ops.sensNodeDisp(2, 1, 2)
++    return U
++
++
++U, dUdE, dUdA = run(ddm=True)
++
++h = 1.0e-4
++dUdE_fd = (run(E=E*(1 + h)) - run(E=E*(1 - h))) / (2*E*h)   # central difference
++dUdA_fd = (run(A=A*(1 + h)) - run(A=A*(1 - h))) / (2*A*h)
++
++print(f'U                = {U:.6e}   (exact {P*L/(E*A):.6e})')
++print(f'dU/dE   DDM      = {dUdE:.6e}   finite difference = {dUdE_fd:.6e}   exact = {-U/E:.6e}')
++print(f'dU/dA   DDM      = {dUdA:.6e}   finite difference = {dUdA_fd:.6e}   exact = {-U/A:.6e}')
+diff --git a/src/ReliabilityBarFOSM.rst b/src/ReliabilityBarFOSM.rst
+new file mode 100644
+index 0000000..da9112b
+--- /dev/null
++++ b/src/ReliabilityBarFOSM.rst
+@@ -0,0 +1,14 @@
++.. include:: sub.txt
++
++==========================================================
++  FOSM analysis of a bar with random resistance and load 
++==========================================================
++
++#. The resistance R and the load effect S are independent normal random variables. Three limit-state functions describe the same failure event: :math:`g_1 = R - S`, :math:`g_2 = \ln R - \ln S` and :math:`g_3 = R^2 - S^2`.
++#. For :math:`g_1` the exact solution is :math:`\beta = (2000 - 1700)/\sqrt{135^2 + 200^2} = 1.243` (:math:`p_f = 0.107`). The other two functions give different results in FOSM, because it linearizes at the mean point and is not invariant with respect to the formulation of the limit state. FORM, which linearizes at the design point, gives the same result for all three.
++#. The example is adapted from ``EXAMPLES/Reliability/bar.py`` in the OpenSees repository. The FOSM results are written to the output file.
++
++The source code is shown below, which can be downloaded :download:`here </pyExamples/ReliabilityBarFOSM.py>`.
++
++.. literalinclude:: /pyExamples/ReliabilityBarFOSM.py
++   :linenos:
+diff --git a/src/ReliabilityPortalFrameFORM.rst b/src/ReliabilityPortalFrameFORM.rst
+new file mode 100644
+index 0000000..c22abe4
+--- /dev/null
++++ b/src/ReliabilityPortalFrameFORM.rst
+@@ -0,0 +1,15 @@
++.. include:: sub.txt
++
++============================================================================
++  FORM analysis of a portal frame with material, load and shape parameters 
++============================================================================
++
++#. Four random variables are connected to the model: the elastic modulus of the two columns, a nodal load, a nodal coordinate (shape parameter) and a distributed load on the girder.
++#. ``addToParameter`` maps the elastic modulus of the second column to the parameter of the first, so one random variable controls both.
++#. A ``parameter(tag, 'node', 2, 'disp', 1)`` gives the displacement of node 2 as a response variable in the limit-state function. The gradients are obtained from the DDM: the ``'Implicit'`` gradient evaluator uses one ``gradPerformanceFunction`` expression per random variable, written with ``sensNodeDisp``.
++#. The example is adapted from ``EXAMPLES/Reliability/portalframe.py`` in the OpenSees repository.
++
++The source code is shown below, which can be downloaded :download:`here </pyExamples/ReliabilityPortalFrameFORM.py>`.
++
++.. literalinclude:: /pyExamples/ReliabilityPortalFrameFORM.py
++   :linenos:
+diff --git a/src/ReliabilityToyFORM.rst b/src/ReliabilityToyFORM.rst
+new file mode 100644
+index 0000000..35a40b6
+--- /dev/null
++++ b/src/ReliabilityToyFORM.rst
+@@ -0,0 +1,16 @@
++.. include:: sub.txt
++
++===============================================================
++  FORM analysis of a limit-state function of random variables 
++===============================================================
++
++#. The limit-state function is :math:`g = X_1^2 - 2 X_2` with a correlated lognormal and a Gumbel random variable. It is a good first test of the reliability commands, because no finite element model is needed.
++#. ``randomVariable``, ``correlate`` and the Nataf ``probabilityTransformation`` define the probability model. A ``parameter`` that is attached to a random variable carries its value into the limit-state function, which reads it with ``par[paramTag]``.
++#. The analytic gradients are given with ``gradPerformanceFunction`` and the ``'Implicit'`` gradient evaluator. Replace it with ``gradientEvaluator('FiniteDifference')`` to see that the answer is the same.
++#. The reference results, from an independent computation, are written in the header of the script: the FORM reliability index is about 2.686 (:math:`p_f \approx 3.6 \cdot 10^{-3}`), and a Monte Carlo simulation gives :math:`p_f \approx 4.1 \cdot 10^{-3}`.
++#. The results are read with the dictionaries described in :doc:`reliabilityresults`.
++
++The source code is shown below, which can be downloaded :download:`here </pyExamples/ReliabilityToyFORM.py>`.
++
++.. literalinclude:: /pyExamples/ReliabilityToyFORM.py
++   :linenos:
+diff --git a/src/ReliabilityTrussFORM.rst b/src/ReliabilityTrussFORM.rst
+new file mode 100644
+index 0000000..0d21c51
+--- /dev/null
++++ b/src/ReliabilityTrussFORM.rst
+@@ -0,0 +1,16 @@
++.. include:: sub.txt
++
++=================================================================================
++  FORM, FOSM and importance sampling analysis of a truss with random properties 
++=================================================================================
++
++#. A truss with a bilinear steel material is loaded in 55 load steps. The elastic modulus, the area and the yield strength are lognormal random variables. The limit-state function is a displacement :math:`g = 5.5 - U`.
++#. Each random variable is connected to the model with a ``parameter(tag, 'randomVariable', rvTag, 'element', 1, ...)``. The parameter, random variable and limit-state function tags do not have to be the same or sequential.
++#. ``functionEvaluator('Python', '-file', 'ops.analyze(55)')`` runs the analysis for every evaluation of the limit-state function, and ``sensitivityAlgorithm('-computeAtEachStep')`` makes the DDM gradients available during the analysis.
++#. With the mean values the limit-state function is already negative, see the header of the script for the independent check of the design point.
++#. The example is adapted from ``EXAMPLES/Reliability/truss2.py`` in the OpenSees repository.
++
++The source code is shown below, which can be downloaded :download:`here </pyExamples/ReliabilityTrussFORM.py>`.
++
++.. literalinclude:: /pyExamples/ReliabilityTrussFORM.py
++   :linenos:
+diff --git a/src/SensitivityTrussDDM.rst b/src/SensitivityTrussDDM.rst
+new file mode 100644
+index 0000000..85f7706
+--- /dev/null
++++ b/src/SensitivityTrussDDM.rst
+@@ -0,0 +1,14 @@
++.. include:: sub.txt
++
++======================================================================
++  DDM sensitivity of an elastic truss compared to finite differences 
++======================================================================
++
++#. The displacement of a truss element is :math:`U = PL/(EA)`, so the exact sensitivities are :math:`\partial U/\partial E = -U/E` and :math:`\partial U/\partial A = -U/A`.
++#. ``parameter`` marks the elastic modulus and the area, ``sensitivityAlgorithm('-computeAtEachStep')`` activates the DDM and ``sensNodeDisp`` returns the sensitivity of the displacement after the step.
++#. The DDM result is compared with a central finite difference, that is computed by re-running the model with a perturbed value, and with the exact derivative. Use the same check for a new element or material before it is used in a reliability analysis.
++
++The source code is shown below, which can be downloaded :download:`here </pyExamples/SensitivityTrussDDM.py>`.
++
++.. literalinclude:: /pyExamples/SensitivityTrussDDM.py
++   :linenos:
+diff --git a/src/addToParameter.rst b/src/addToParameter.rst
+index a097538..137f0b8 100644
+--- a/src/addToParameter.rst
++++ b/src/addToParameter.rst
+@@ -6,12 +6,35 @@
+ 
+ .. function:: addToParameter(tag, <specific parameter args>)
+ 
+-   In case that more objects (e.g., element, section) are mapped to an existing parameter,
+-   the  command can be used to relate these additional objects to the specific parameter.
++   Map an additional object (element, node or load pattern) to an existing parameter. A
++   change of the parameter value (``updateParameter``) or the sensitivity with respect
++   to the parameter then include every mapped object.
+ 
+-   ==============================   ===========================================================================
+-   ``tag`` |int|                    integer tag identifying the parameter.
+-   ``<specific parameter args>``    depend on the object in the FE model encapsulating the desired parameters.
+-   ==============================   ===========================================================================
++   =============================   ===============================================================
++   ``tag`` |int|                   integer tag identifying an existing parameter
++   ``<specific parameter args>``   the object and its parameter identifiers, as for ``parameter``:
+ 
++                                   * ``'element', eleTag, *args``
++                                   * ``'node', nodeTag, *args``
++                                   * ``'loadPattern', patternTag, *args``
++   =============================   ===============================================================
+ 
++.. note::
++
++   ``'randomVariable'``, ``'region'`` and the special ``'disp'`` and ``'lambda'`` forms
++   of ``parameter`` cannot be used with ``addToParameter``.
++
++Examples
++--------
++
++One random variable controls the elastic modulus of two columns:
++
++.. code-block:: python
++
++   ops.randomVariable(62, 'lognormal', '-mean', 30000.0, '-stdv', 3000.0)
++   ops.parameter(12, 'randomVariable', 62, 'element', 1, 'E')
++   ops.addToParameter(12, 'element', 3, 'E')
++
++.. seealso::
++
++   :doc:`parameter`
+diff --git a/src/computeGradients.rst b/src/computeGradients.rst
+index b38429f..420d560 100644
+--- a/src/computeGradients.rst
++++ b/src/computeGradients.rst
+@@ -6,7 +6,33 @@
+ 
+ .. function:: computeGradients()
+ 
+-   This command is used to perform a sensitivity analysis. If the user wants
+-   to call this command, then the ``'-computeByCommand'`` should be set
+-   in the ``sensitivityAlgorithm`` command.
++   Compute the DDM response sensitivities of the current state of the model with respect
++   to all parameters. Call it after ``analyze`` when
++   ``sensitivityAlgorithm('-computeByCommand')`` is used. The sensitivities are then
++   read with ``sensNodeDisp``, ``sensNodeVel``, ``sensNodeAccel``, ``sensLambda``,
++   ``sensSectionForce`` or ``sensNodePressure``.
+ 
++.. note::
++
++   An analysis integrator must exist (``integrator`` or ``analysis`` command) before this command,
++   otherwise it reports that no integrator is created. It is not needed with
++   ``'-computeAtEachStep'``, where the sensitivities are computed at the end of every
++   successful step.
++
++.. note::
++
++   In a reliability analysis the function evaluator executes the analysis commands, so
++   put ``ops.computeGradients()`` inside the code string of ``functionEvaluator``, e.g.
++   ``'ops.analyze(10); ops.computeGradients()'``.
++
++Examples
++--------
++
++Example:
++
++.. code-block:: python
++
++   ops.sensitivityAlgorithm('-computeByCommand')
++   ops.analyze(10)
++   ops.computeGradients()
++   dUdE = ops.sensNodeDisp(2, 1, 1)
+diff --git a/src/correlate.rst b/src/correlate.rst
+new file mode 100644
+index 0000000..a4df6b0
+--- /dev/null
++++ b/src/correlate.rst
+@@ -0,0 +1,39 @@
++.. include:: sub.txt
++
++===================
++ correlate command
++===================
++
++.. function:: correlate(rvTag1, rvTag2, rho)
++
++   Define the correlation coefficient between two random variables.
++
++   ================   ============================================================
++   ``rvTag1`` |int|   tag of the first random variable
++   ``rvTag2`` |int|   tag of the second random variable
++   ``rho`` |float|    correlation coefficient between the two random variables, from -1 to 1
++   ================   ============================================================
++
++.. note::
++
++   The correlation coefficient is the correlation of the random variables themselves (in
++   the original space). The ``'Nataf'`` probability transformation computes the
++   equivalent correlation in the standard normal space.
++
++.. warning::
++
++   Correlation is only taken into account when ``probabilityTransformation('Nataf')`` is
++   defined. If no transformation was defined, the analysis commands create an
++   ``'AllIndependent'`` transformation (with a warning message), which ignores correlation.
++
++Examples
++--------
++
++Two correlated random variables:
++
++.. code-block:: python
++
++   ops.randomVariable(1, 'lognormal', '-mean', 10.0, '-stdv', 2.0)
++   ops.randomVariable(2, 'gumbel', '-mean', 20.0, '-stdv', 5.0)
++   ops.correlate(1, 2, 0.5)
++   ops.probabilityTransformation('Nataf')
+diff --git a/src/examples.rst b/src/examples.rst
+index e316e1c..fec0ccc 100644
+--- a/src/examples.rst
++++ b/src/examples.rst
+@@ -12,6 +12,7 @@
+ #. :doc:`parallelexs`
+ #. :doc:`plotting`
+ #. :doc:`sensitivityex`
++#. :doc:`reliabilityex`
+ 
+ 
+ 
+@@ -27,3 +28,4 @@
+    parallelexs
+    plotting
+    sensitivityex
++   reliabilityex
+diff --git a/src/filter.rst b/src/filter.rst
+new file mode 100644
+index 0000000..0939f56
+--- /dev/null
++++ b/src/filter.rst
+@@ -0,0 +1,31 @@
++.. include:: sub.txt
++
++================
++ filter command
++================
++
++.. function:: filter(tag, type, period, dampingRatio)
++
++   Create a filter of a discretized random process (a stochastic ground motion model).
++   The filter is used by ``modulatingFunction``.
++
++   ========================   ============================================================================================
++   ``tag`` |int|              filter tag
++   ``type`` |str|             filter type:
++
++                              * ``'standard'`` or ``'standardDisplacement'``  displacement response of a linear oscillator
++                              * ``'standardVelocity'``  velocity response of a linear oscillator
++                              * ``'standardAcceleration'``  acceleration response of a linear oscillator
++                              * ``'Koo'``  Koo filter
++   ``period`` |float|         natural period of the oscillator
++   ``dampingRatio`` |float|   damping ratio of the oscillator
++   ========================   ============================================================================================
++
++Examples
++--------
++
++Example:
++
++.. code-block:: python
++
++   ops.filter(1, 'standardAcceleration', 0.5, 0.05)
+diff --git a/src/findCurvatures.rst b/src/findCurvatures.rst
+new file mode 100644
+index 0000000..405883f
+--- /dev/null
++++ b/src/findCurvatures.rst
+@@ -0,0 +1,30 @@
++.. include:: sub.txt
++
++========================
++ findCurvatures command
++========================
++
++.. function:: findCurvatures(type, ...)
++
++   Define how the curvatures of the limit-state surface at the design point are found
++   for the second order reliability method (SORM). A function evaluator must be
++   defined and a FORM analysis must have been run before with ``runFORMAnalysis``.
++
++   ==============   =======================================================================================================
++   ``type`` |str|   curvature algorithm:
++
++                    * ``'firstPrincipal'``  first principal curvature
++                    * ``'bySearchAlgorithm'``  curvatures by a search algorithm. Optional integer: the number of curvatures
++                    * ``'curvatureFitting'``  not implemented in OpenSeesPy (reports an error)
++   ==============   =======================================================================================================
++
++Examples
++--------
++
++Example:
++
++.. code-block:: python
++
++   ops.runFORMAnalysis('form.out')
++   ops.findCurvatures('firstPrincipal')
++   ops.runSORMAnalysis('sorm.out')
+diff --git a/src/findDesignPoint.rst b/src/findDesignPoint.rst
+new file mode 100644
+index 0000000..1ac503c
+--- /dev/null
++++ b/src/findDesignPoint.rst
+@@ -0,0 +1,37 @@
++.. include:: sub.txt
++
++=========================
++ findDesignPoint command
++=========================
++
++.. function:: findDesignPoint(type, '-maxNumIter', maxNumIter, <print option>)
++
++   Define the algorithm that finds the design point (the most probable failure point).
++   The function evaluator, gradient evaluator, step-size rule, search direction and
++   reliability convergence check must all be defined before this command.
++
++   ====================   ===================================================================================================================================
++   ``type`` |str|         design-point algorithm:
++
++                          * ``'StepSearch'``  search with a step size and a step direction
++   ``maxNumIter`` |int|   maximum number of iterations (default 100)
++   ``print option``       optional output of points to a file; each option is followed by a file name:
++
++                          * ``'-printAllPointsX'``, ``'-printAllPointsY'``  all points of the search, in the original (X) or in the standard normal (Y) space
++                          * ``'-printDesignPointX'``, ``'-printDesignPointY'``  the design point
++                          * ``'-printCurrentPointX'``, ``'-printCurrentPointY'``  the current point at each step
++   ====================   ===================================================================================================================================
++
++.. note::
++
++   The command only defines the algorithm. The search is carried out by
++   ``runFORMAnalysis``.
++
++Examples
++--------
++
++Example:
++
++.. code-block:: python
++
++   ops.findDesignPoint('StepSearch', '-maxNumIter', 15)
+diff --git a/src/functionEvaluator.rst b/src/functionEvaluator.rst
+new file mode 100644
+index 0000000..8c76191
+--- /dev/null
++++ b/src/functionEvaluator.rst
+@@ -0,0 +1,56 @@
++.. include:: sub.txt
++
++===========================
++ functionEvaluator command
++===========================
++
++.. function:: functionEvaluator(type, '-file', code)
++
++   Define how the limit-state functions are evaluated. The function evaluator reverts
++   the structural model to its start state and runs the user's analysis code before each
++   evaluation of a limit-state function, then evaluates the limit-state function
++   expression.
++
++   ==============   =======================================================================================================================
++   ``type`` |str|   type of function evaluator:
++
++                    * ``'Python'``  the only type available in OpenSeesPy (``'Tcl'`` and ``'Matlab'`` report that they are not implemented)
++   ``code`` |str|   optional string with Python statements that are executed before every evaluation of the limit-state function, typically the analysis commands. Not a file name. Within the string the ``ops`` module, the ``math`` functions and the parameter dictionary ``par`` are available
++   ==============   =======================================================================================================================
++
++.. warning::
++
++   Define all limit-state functions with ``performanceFunction`` *before*
++   ``functionEvaluator``. A limit-state function cannot be created once the function
++   evaluator exists.
++
++.. note::
++
++   With no ``code`` (as for a limit-state function that only depends on the random
++   variables) the model is not analyzed and only the limit-state expression is
++   evaluated. If the finite element response is needed, pass the analysis commands as
++   ``code``. If the DDM gradients are needed, add ``ops.computeGradients()`` when
++   ``sensitivityAlgorithm('-computeByCommand')`` is used.
++
++Examples
++--------
++
++A limit-state function that depends only on the random variables:
++
++.. code-block:: python
++
++   ops.functionEvaluator('Python')
++
++Run 100 load steps and compute the DDM response sensitivities before each evaluation:
++
++.. code-block:: python
++
++   ops.sensitivityAlgorithm('-computeByCommand')
++   ops.functionEvaluator('Python', '-file', 'ops.analyze(100); ops.computeGradients()')
++
++Compute the sensitivities automatically at every step:
++
++.. code-block:: python
++
++   ops.sensitivityAlgorithm('-computeAtEachStep')
++   ops.functionEvaluator('Python', '-file', 'ops.analyze(100)')
+diff --git a/src/getCDF.rst b/src/getCDF.rst
+new file mode 100644
+index 0000000..a1c0901
+--- /dev/null
++++ b/src/getCDF.rst
+@@ -0,0 +1,15 @@
++.. include:: sub.txt
++
++================
++ getCDF command
++================
++
++.. function:: getCDF(rvTag, x)
++
++   Return the value of the cumulative distribution function of a random variable at
++   ``x``.
++
++   ===============   ============================================================
++   ``rvTag`` |int|   random variable tag
++   ``x`` |float|     value at which the CDF is evaluated
++   ===============   ============================================================
+diff --git a/src/getInverseCDF.rst b/src/getInverseCDF.rst
+new file mode 100644
+index 0000000..615e940
+--- /dev/null
++++ b/src/getInverseCDF.rst
+@@ -0,0 +1,25 @@
++.. include:: sub.txt
++
++=======================
++ getInverseCDF command
++=======================
++
++.. function:: getInverseCDF(rvTag, p)
++
++   Return the value of the inverse cumulative distribution function (quantile) of a
++   random variable at probability ``p``.
++
++   ===============   ============================================================
++   ``rvTag`` |int|   random variable tag
++   ``p`` |float|     probability, between 0 and 1
++   ===============   ============================================================
++
++Examples
++--------
++
++The 5% quantile of a lognormal random variable:
++
++.. code-block:: python
++
++   ops.randomVariable(1, 'lognormal', '-mean', 10.0, '-stdv', 2.0)
++   x05 = ops.getInverseCDF(1, 0.05)
+diff --git a/src/getLSFTags.rst b/src/getLSFTags.rst
+new file mode 100644
+index 0000000..2128f68
+--- /dev/null
++++ b/src/getLSFTags.rst
+@@ -0,0 +1,9 @@
++.. include:: sub.txt
++
++====================
++ getLSFTags command
++====================
++
++.. function:: getLSFTags()
++
++   Return a list of the tags of all limit-state (performance) functions.
+diff --git a/src/getMean.rst b/src/getMean.rst
+new file mode 100644
+index 0000000..4d3868d
+--- /dev/null
++++ b/src/getMean.rst
+@@ -0,0 +1,13 @@
++.. include:: sub.txt
++
++=================
++ getMean command
++=================
++
++.. function:: getMean(rvTag)
++
++   Return the mean value of a random variable.
++
++   ===============   ============================================================
++   ``rvTag`` |int|   random variable tag
++   ===============   ============================================================
+diff --git a/src/getPDF.rst b/src/getPDF.rst
+new file mode 100644
+index 0000000..a635fdf
+--- /dev/null
++++ b/src/getPDF.rst
+@@ -0,0 +1,14 @@
++.. include:: sub.txt
++
++================
++ getPDF command
++================
++
++.. function:: getPDF(rvTag, x)
++
++   Return the value of the probability density function of a random variable at ``x``.
++
++   ===============   ============================================================
++   ``rvTag`` |int|   random variable tag
++   ``x`` |float|     value at which the PDF is evaluated
++   ===============   ============================================================
+diff --git a/src/getParamTags.rst b/src/getParamTags.rst
+index 05b6217..5917520 100644
+--- a/src/getParamTags.rst
++++ b/src/getParamTags.rst
+@@ -6,5 +6,13 @@
+ 
+ .. function:: getParamTags()
+ 
+-   Return a list of tags for all parameters
++   Return a list of the tags of all parameters in the domain.
+ 
++Examples
++--------
++
++Example:
++
++.. code-block:: python
++
++   tags = ops.getParamTags()
+diff --git a/src/getParamValue.rst b/src/getParamValue.rst
+index 55a34b6..8c09ad2 100644
+--- a/src/getParamValue.rst
++++ b/src/getParamValue.rst
+@@ -6,8 +6,17 @@
+ 
+ .. function:: getParamValue(tag)
+ 
+-   Return the value of a parameter
++   Return the current value of a parameter.
+ 
+-   ==============================   ===========================================================================
+-   ``tag`` |int|                    integer tag identifying the parameter.
+-   ==============================   ===========================================================================
++   =============   ============================================================
++   ``tag`` |int|   integer tag identifying the parameter.
++   =============   ============================================================
++
++Examples
++--------
++
++Example:
++
++.. code-block:: python
++
++   E = ops.getParamValue(1)
+diff --git a/src/getRVParamTag.rst b/src/getRVParamTag.rst
+new file mode 100644
+index 0000000..2fa06b5
+--- /dev/null
++++ b/src/getRVParamTag.rst
+@@ -0,0 +1,27 @@
++.. include:: sub.txt
++
++=======================
++ getRVParamTag command
++=======================
++
++.. function:: getRVParamTag(rvTag)
++
++   Return the tag of the parameter to which a random variable is mapped. The random
++   variable must be mapped to a parameter (``parameter(..., 'randomVariable', rvTag, ...)``);
++   otherwise the result is undefined.
++
++   ===============   ============================================================
++   ``rvTag`` |int|   random variable tag
++   ===============   ============================================================
++
++Examples
++--------
++
++Define the performance-function gradient for every random variable of a finite element
++model:
++
++.. code-block:: python
++
++   for rv in ops.getRVTags():
++       param = ops.getRVParamTag(rv)
++       ops.gradPerformanceFunction(1, rv, f'-ops.sensNodeDisp(2,1,{param})')
+diff --git a/src/getRVTags.rst b/src/getRVTags.rst
+new file mode 100644
+index 0000000..0b3eb60
+--- /dev/null
++++ b/src/getRVTags.rst
+@@ -0,0 +1,10 @@
++.. include:: sub.txt
++
++===================
++ getRVTags command
++===================
++
++.. function:: getRVTags()
++
++   Return a list of the tags of all random variables (in ascending tag order for tags
++   below 256; this is not necessarily the order of definition).
+diff --git a/src/getRVValue.rst b/src/getRVValue.rst
+new file mode 100644
+index 0000000..df9ff22
+--- /dev/null
++++ b/src/getRVValue.rst
+@@ -0,0 +1,14 @@
++.. include:: sub.txt
++
++====================
++ getRVValue command
++====================
++
++.. function:: getRVValue(rvTag)
++
++   Return the current realization of a random variable, i.e. the value used in the most
++   recent evaluation of the model or of the performance function.
++
++   ===============   ============================================================
++   ``rvTag`` |int|   random variable tag
++   ===============   ============================================================
+diff --git a/src/getStdv.rst b/src/getStdv.rst
+new file mode 100644
+index 0000000..fd5732a
+--- /dev/null
++++ b/src/getStdv.rst
+@@ -0,0 +1,13 @@
++.. include:: sub.txt
++
++=================
++ getStdv command
++=================
++
++.. function:: getStdv(rvTag)
++
++   Return the standard deviation of a random variable.
++
++   ===============   ============================================================
++   ``rvTag`` |int|   random variable tag
++   ===============   ============================================================
+diff --git a/src/gradPerformanceFunction.rst b/src/gradPerformanceFunction.rst
+new file mode 100644
+index 0000000..8ffef7b
+--- /dev/null
++++ b/src/gradPerformanceFunction.rst
+@@ -0,0 +1,45 @@
++.. include:: sub.txt
++
++=================================
++ gradPerformanceFunction command
++=================================
++
++.. function:: gradPerformanceFunction(lsfTag, rvTag, expression)
++
++   Define the gradient of a limit-state function with respect to one random variable,
++   i.e. the partial derivative ``dg/dX`` of the limit-state function with respect to the
++   random variable. The expressions are used when the ``'Implicit'`` gradient evaluator
++   is selected. With that evaluator an expression must be given for every random variable of the
++   limit-state function; a missing one stops the analysis.
++
++   ====================   ============================================================
++   ``lsfTag`` |int|       tag of an existing limit-state function
++   ``rvTag`` |int|        random variable tag
++   ``expression`` |str|   a string with a Python expression for the derivative, with the same rules as the expression of ``performanceFunction``
++   ====================   ============================================================
++
++.. note::
++
++   For finite element reliability, the gradient of the performance function can be
++   written with the response sensitivity commands (``sensNodeDisp``, ``sensLambda``,
++   ...). Those commands return the derivative with respect to the parameter value, so no
++   scaling is needed. They are available when direct differentiation (DDM) is supported
++   by the elements and materials of the model.
++
++Examples
++--------
++
++Analytical gradients of ``g = X1^2 - 2*X2``:
++
++.. code-block:: python
++
++   ops.gradPerformanceFunction(1, 1, "2*par[1]")
++   ops.gradPerformanceFunction(1, 2, "-2")
++
++Gradient of ``g = 3.5 - U`` from the DDM displacement sensitivity:
++
++.. code-block:: python
++
++   for rv in ops.getRVTags():
++       param = ops.getRVParamTag(rv)
++       ops.gradPerformanceFunction(1, rv, f'-ops.sensNodeDisp(2,1,{param})')
+diff --git a/src/gradientEvaluator.rst b/src/gradientEvaluator.rst
+new file mode 100644
+index 0000000..2c4a5de
+--- /dev/null
++++ b/src/gradientEvaluator.rst
+@@ -0,0 +1,41 @@
++.. include:: sub.txt
++
++===========================
++ gradientEvaluator command
++===========================
++
++.. function:: gradientEvaluator(type, '-pert', pert)
++
++   Define how the gradient of the limit-state function with respect to the random
++   variables is computed. A function evaluator must be defined first.
++
++   ================   =========================================================================================================================================================================================================================================================================
++   ``type`` |str|     type of gradient evaluator:
++
++                      * ``'FiniteDifference'``  forward finite differences. The structural analysis is repeated for each perturbed random variable
++                      * ``'Implicit'``  uses the expressions given with ``gradPerformanceFunction``; one expression is required for every random variable of each limit-state function, otherwise the gradient computation fails. The expressions can use the response sensitivities of the direct differentiation method (DDM). ``'OpenSees'`` is accepted as a synonym, but it requires that an integrator (``integrator`` or ``analysis``) already exists
++   ``pert`` |float|   accepted for compatibility but currently ignored. The forward-difference step of each random variable is 0.001 times its standard deviation
++   ================   =========================================================================================================================================================================================================================================================================
++
++.. note::
++
++   ``'FiniteDifference'`` works for any model but costs one extra analysis per random
++   variable per iteration. ``'Implicit'`` with DDM is much cheaper for models with many
++   random variables, but requires that all elements and materials involved implement the
++   sensitivity methods. See :doc:`sensitivityex` for how to check DDM against finite
++   differences.
++
++Examples
++--------
++
++Example:
++
++.. code-block:: python
++
++   ops.gradientEvaluator('FiniteDifference')
++
++Example:
++
++.. code-block:: python
++
++   ops.gradientEvaluator('Implicit')
+diff --git a/src/meritFunctionCheck.rst b/src/meritFunctionCheck.rst
+new file mode 100644
+index 0000000..62d3e86
+--- /dev/null
++++ b/src/meritFunctionCheck.rst
+@@ -0,0 +1,29 @@
++.. include:: sub.txt
++
++============================
++ meritFunctionCheck command
++============================
++
++.. function:: meritFunctionCheck(type, ...)
++
++   Define the merit function that checks the step size in the design-point search. A
++   merit function is required by the ``'Armijo'`` step-size rule.
++
++   ==============   ===============================================================================================================================================================================================================================================
++   ``type`` |str|   merit function:
++
++                    * ``'AdkZhang'``  Der Kiureghian-Zhang merit function. Optional ``'-multi', multi`` (default 2.0), ``'-add', add`` (default 10.0) and ``'-factor', factor`` (default 0.0). ``multi`` must not be less than 1.0 and ``add`` must not be negative
++                    * ``'PolakHe'``  merit function of the Polak-He algorithm. ``searchDirection('PolakHe')`` must be defined first. Optional ``'-factor', factor`` (default 0.5)
++                    * ``'SQP'``  merit function of the SQP algorithm. ``searchDirection('SQP')`` must be defined first. Optional ``'-factor', factor`` (default 0.5)
++   ==============   ===============================================================================================================================================================================================================================================
++
++Examples
++--------
++
++Improved HL-RF algorithm with an Armijo step-size rule:
++
++.. code-block:: python
++
++   ops.meritFunctionCheck('AdkZhang', '-multi', 2.0, '-add', 10.0)
++   ops.stepSizeRule('Armijo')
++   ops.searchDirection('iHLRF')
+diff --git a/src/modulatingFunction.rst b/src/modulatingFunction.rst
+new file mode 100644
+index 0000000..4466e9b
+--- /dev/null
++++ b/src/modulatingFunction.rst
+@@ -0,0 +1,31 @@
++.. include:: sub.txt
++
++============================
++ modulatingFunction command
++============================
++
++.. function:: modulatingFunction(tag, type, filterTag, *args)
++
++   Create a modulating function, the time envelope of a discretized random process,
++   associated with a filter.
++
++   ===================   ==================================================================================================================
++   ``tag`` |int|         modulating function tag
++   ``type`` |str|        modulating function type and its arguments:
++
++                         * ``'gamma'``, ``filterTag, a, b, c``  amplitude ``a*t^b*exp(-c*t)``
++                         * ``'constant'``, ``filterTag, amplitude``  constant amplitude
++                         * ``'trapezoidal'``, ``filterTag, t1, t2, t3, t4, amplitude``  trapezoidal envelope, with ``t1 <= t2 <= t3 <= t4``
++                         * ``'Koo'``, ``filterTag, t1, t2``  Koo envelope, with ``t1 <= t2``
++   ``filterTag`` |int|   tag of an existing filter
++   ===================   ==================================================================================================================
++
++Examples
++--------
++
++Example:
++
++.. code-block:: python
++
++   ops.filter(1, 'standardAcceleration', 0.5, 0.05)
++   ops.modulatingFunction(1, 'trapezoidal', 1, 0.0, 2.0, 10.0, 15.0, 1.0)
+diff --git a/src/parameter.rst b/src/parameter.rst
+index 878421c..9d712a0 100644
+--- a/src/parameter.rst
++++ b/src/parameter.rst
+@@ -1,41 +1,126 @@
+ .. include:: sub.txt
+ 
+-======================
++===================
+  parameter command
+-======================
++===================
+ 
+ .. function:: parameter(tag, <specific parameter args>)
+ 
+-   In DDM-based FE response sensitivity analysis, the sensitivity parameters can be material,
+-   geometry or discrete loading parameters. 
++   Create a parameter. A parameter is a named handle on a number in the finite element
++   model (a material property, a section dimension, a load magnitude, a nodal
++   coordinate...). Parameters are used for three purposes: to update a model value after
++   the model is built (``updateParameter``), as the variables of the direct
++   differentiation method (DDM) response sensitivity analysis (``sensitivityAlgorithm``,
++   ``sensNodeDisp``, ...) and to connect finite element values with the random variables
++   of a reliability analysis (``randomVariable``). The command returns the parameter
++   tag.
+ 
+-   ==============================   ===========================================================================
+-   ``tag`` |int|                    integer tag identifying the parameter.
+-   ``<specific parameter args>``    depend on the object in the FE model encapsulating the desired parameters.
+-   ==============================   ===========================================================================
++   =============================   =============================================================================================================================================================================================================================================================================================================
++   ``tag`` |int|                   integer tag identifying the parameter. It must be unique among the parameters of the domain. Tags do not have to be consecutive
++   ``<specific parameter args>``   one of the following forms:
+ 
++                                   * *(no arguments)*  a parameter that is not attached to any object
++                                   * ``value``  a parameter that is not attached to any object and has the initial value ``value``
++                                   * ``'element', eleTag, *args``  parameter of element ``eleTag``. ``args`` are the parameter identifiers of the element, e.g. ``'E'``, ``'A'``, ``'section', 3, 'material', 1, 'E'``
++                                   * ``'node', nodeTag, *args``  parameter of node ``nodeTag``, e.g. ``'coord', 1`` for the coordinate in direction 1 (shape parameter), or ``'mass', 'x'`` for the nodal mass in direction x
++                                   * ``'loadPattern', patternTag, *args``  load parameter, e.g. ``'loadAtNode', nodeTag, dof`` or ``'elementLoad', eleTag, 'wy'``. ``'pattern'`` is accepted in place of ``'loadPattern'``
++                                   * ``'region', regionTag, *args``  parameter of a mesh region
++                                   * ``'node', nodeTag, 'disp', dof``  the displacement of a node, used as a response variable in limit-state functions
++                                   * ``'loadPattern', patternTag, 'lambda'``  the load factor of a load pattern
++                                   * ``'randomVariable', rvTag, ...``  associate the parameter with a random variable (not with the ``'disp'`` and ``'lambda'`` forms). This can be followed by any of the object forms above, or stand alone. Stand-alone, the parameter only carries the value of the random variable (as for a limit-state function that depends only on the random variables)
++   =============================   =============================================================================================================================================================================================================================================================================================================
+ 
+ .. note::
+ 
+-   Each parameter must be unique in the FE domain, and all parameter tags must be numbered sequentially starting from 1.
++   A parameter that is attached to a random variable receives the random variable's
++   value in each step of the reliability analysis, and ``par[paramTag]`` (not
++   ``par[rvTag]``) gives that value in a limit-state function.
+ 
++.. note::
++
++   The element, node and load pattern must exist when the parameter is created, so
++   create parameters after the model (and the load pattern) has been defined. Use
++   ``addToParameter`` to map further objects to the same parameter, so that one random
++   variable controls many elements.
++
++.. note::
++
++   For the DDM, the parameter identifiers are those the element, section or material
++   implements in its ``setParameter`` method. Examples: ``'E'`` and ``'A'`` for a
++   ``truss`` element and its elastic material; ``'E'``, ``'fy'``, ``'b'`` for
++   ``Steel01``; ``'fc'`` for ``Concrete01``. An identifier that the object does not know
++   produces a warning; the parameter is still created but has no effect (zero
++   sensitivity). Check the source of the object if in doubt.
++
++.. note::
++
++   Scott M.H., Haukaas T. (2008). "Software framework for parameter updating and finite
++   element response sensitivity analysis." Journal of Computing in Civil Engineering,
++   22(5):281-291.
+ 
+ Examples
+----------
++--------
+ 
+-#. To identify the elastic modulus, E, of the material 1 at section 3 of element 4, the <specific object arguments> string becomes::
+-   
+-     parameter(1, 'element', 4, 'section', 3, 'material', 1, 'E')
+-   
+-#. To identify the elastic modulus, E, of elastic section 3 of element 4 (for elastic section, no specific material need to be defined), the <specific object arguments> string becomes::
+-   
+-     parameter(1, 'element', 4, 'section', 3, 'E')
+-   
+-#. To parameterize E for element 4 with material 1 (no section need to be defined), the <specific object arguments> string simplifies as::
++To identify the elastic modulus, E, of the material 1 at section 3 of element 4:
+ 
+-     parameter(1, 'element', 4, 'material', 1, 'E')
++.. code-block:: python
+ 
++   ops.parameter(1, 'element', 4, 'section', 3, 'material', 1, 'E')
+ 
+-.. note::
++To identify the elastic modulus, E, of elastic section 3 of element 4 (an elastic
++section has no material):
++
++.. code-block:: python
++
++   ops.parameter(1, 'element', 4, 'section', 3, 'E')
++
++To parameterize E for element 4 with material 1 (no section need to be defined):
++
++.. code-block:: python
++
++   ops.parameter(1, 'element', 4, 'material', 1, 'E')
++
++Cross-sectional area of a truss element:
++
++.. code-block:: python
++
++   ops.parameter(2, 'element', 1, 'A')
++
++A random variable that controls the elastic modulus of element 1:
++
++.. code-block:: python
++
++   ops.randomVariable(1, 'lognormal', '-mean', 29000.0, '-stdv', 2900.0)
++   ops.parameter(1, 'randomVariable', 1, 'element', 1, 'E')
++
++A random variable that only enters the limit-state function:
++
++.. code-block:: python
++
++   ops.parameter(3, 'randomVariable', 2)
++
++The magnitude of a nodal load (load pattern 1, load at node 2, direction 1) and a nodal
++coordinate:
++
++.. code-block:: python
++
++   ops.parameter(4, 'randomVariable', 3, 'loadPattern', 1, 'loadAtNode', 2, 1)
++   ops.parameter(5, 'randomVariable', 4, 'node', 1, 'coord', 1)
++
++A distributed element load:
++
++.. code-block:: python
++
++   ops.parameter(6, 'randomVariable', 5, 'loadPattern', 1, 'elementLoad', 2, 'wy')
++
++The displacement of node 2 in direction 1 as a response variable:
++
++.. code-block:: python
++
++   ops.parameter(7, 'node', 2, 'disp', 1)
++   ops.performanceFunction(1, '0.15 - par[7]')
++
++.. seealso::
+ 
+-   Notice that the format of the <specific object arguments> is different for each considered element/section/material. The specific set of parameters and the relative <specific object arguments> format will be added in the future.
++   :doc:`addToParameter`, :doc:`updateParameter`, :doc:`setParameter`,
++   :doc:`randomVariable`, :doc:`sensitivityAlgorithm`
+diff --git a/src/performanceFunction.rst b/src/performanceFunction.rst
+new file mode 100644
+index 0000000..b1dbf82
+--- /dev/null
++++ b/src/performanceFunction.rst
+@@ -0,0 +1,56 @@
++.. include:: sub.txt
++
++=============================
++ performanceFunction command
++=============================
++
++.. function:: performanceFunction(lsfTag, expression)
++
++   Define a limit-state (performance) function. The limit-state function ``g`` is
++   negative or zero in the failure domain and positive in the safe domain.
++
++   When called with only the tag, ``performanceFunction(lsfTag)``, the limit-state
++   function is evaluated at the current values of the parameters and its value is
++   returned. In that form a function evaluator must already be defined.
++
++   ====================   =========================================================================================
++   ``lsfTag`` |int|       limit-state function tag (tags do not have to be sequential)
++   ``expression`` |str|   a string with a Python expression that evaluates to a number. In the expression:
++
++                          * ``par[paramTag]`` is the current value of the parameter with tag ``paramTag``
++                          * the ``ops`` module, e.g. ``ops.nodeDisp(2, 1)``, and the ``math`` functions can be used
++   ====================   =========================================================================================
++
++.. warning::
++
++   The keys of ``par`` are parameter tags, not random variable tags. The two are the
++   same only when parameters and random variables were given the same tags, as in the
++   toy problem below.
++
++.. note::
++
++   Define all limit-state functions before the function evaluator: a limit-state
++   function cannot be created after ``functionEvaluator`` has been defined.
++
++.. note::
++
++   Reliability results of the limit-state function are stored in the dictionaries
++   described in :doc:`reliabilityresults`.
++
++Examples
++--------
++
++A limit-state function of two random variables mapped to parameters 1 and 2:
++
++.. code-block:: python
++
++   ops.parameter(1, 'randomVariable', 1)
++   ops.parameter(2, 'randomVariable', 2)
++   ops.performanceFunction(1, "par[1]**2 - 2*par[2]")
++
++A limit-state function of a finite element response: the displacement of node 2 should
++not exceed 3.5:
++
++.. code-block:: python
++
++   ops.performanceFunction(1, '3.5 - ops.nodeDisp(2, 1)')
+diff --git a/src/probabilityTransformation.rst b/src/probabilityTransformation.rst
+new file mode 100644
+index 0000000..97379c4
+--- /dev/null
++++ b/src/probabilityTransformation.rst
+@@ -0,0 +1,41 @@
++.. include:: sub.txt
++
++===================================
++ probabilityTransformation command
++===================================
++
++.. function:: probabilityTransformation(type, '-print', flag)
++
++   Define the transformation between the original random variable space (X) and the
++   standard normal space (U).
++
++   ==============   =====================================================================================
++   ``type`` |str|   transformation type:
++
++                    * ``'Nataf'``  Nataf transformation, for correlated or uncorrelated random variables
++                    * ``'AllIndependent'``  transformation for statistically independent random variables
++   ``flag`` |int|   print flag (default 0). Use a value greater than 0 to print transformation information
++   ==============   =====================================================================================
++
++.. note::
++
++   ``'Nataf'`` can always be used in place of ``'AllIndependent'``: for uncorrelated
++   random variables the two give the same result.
++
++.. note::
++
++   If no probability transformation is defined, ``findDesignPoint``,
++   ``runFORMAnalysis``, ``runImportanceSamplingAnalysis``, ``rootFinding``,
++   ``stepSizeRule('Armijo')`` and ``searchDirection('GradientProjection')`` create an
++   ``'AllIndependent'`` transformation. Define the transformation once, before these
++   commands, and with ``'Nataf'`` when random variables are correlated: redefining it
++   afterwards deletes the object that they use.
++
++Examples
++--------
++
++Example:
++
++.. code-block:: python
++
++   ops.probabilityTransformation('Nataf')
+diff --git a/src/randomNumberGenerator.rst b/src/randomNumberGenerator.rst
+new file mode 100644
+index 0000000..5f20ab8
+--- /dev/null
++++ b/src/randomNumberGenerator.rst
+@@ -0,0 +1,29 @@
++.. include:: sub.txt
++
++===============================
++ randomNumberGenerator command
++===============================
++
++.. function:: randomNumberGenerator(type)
++
++   Define the random number generator used by the sampling analyses.
++
++   ==============   ============================================================
++   ``type`` |str|   random number generator:
++
++                    * ``'CStdLib'``  the C standard library generator
++   ==============   ============================================================
++
++.. note::
++
++   If no generator is defined, ``runImportanceSamplingAnalysis`` creates a ``'CStdLib'``
++   generator.
++
++Examples
++--------
++
++Example:
++
++.. code-block:: python
++
++   ops.randomNumberGenerator('CStdLib')
+diff --git a/src/randomVariable.rst b/src/randomVariable.rst
+index ee12d2b..d376282 100644
+--- a/src/randomVariable.rst
++++ b/src/randomVariable.rst
+@@ -6,33 +6,98 @@
+ 
+ .. function:: randomVariable(tag, dist, '-mean', mean, '-stdv', stdv, '-startPoint', startPoint, '-parameters', *params)
+ 
+-   Create a random variable with user specified distribution
+-
+-   ========================   ===========================================================================
+-   ``tag`` |int|              random variable tag
+-   ``dist`` |str|             random variable distribution
+-
+-	                      * ``'normal'``
+-			      * ``'lognormal'``
+-			      * ``'gamma'``
+-			      * ``'shiftedExponential'``
+-			      * ``'shiftedRayleigh'``
+-			      * ``'exponential'``
+-			      * ``'rayleigh'``
+-			      * ``'uniform'``
+-			      * ``'beta'``
+-			      * ``'type1LargestValue'``
+-			      * ``'type1SmallestValue'``
+-			      * ``'type2LargestValue'``
+-			      * ``'type3SmallestValue'``
+-			      * ``'chiSquare'``
+-			      * ``'gumbel'``
+-			      * ``'weibull'``
+-			      * ``'laplace'``
+-			      * ``'pareto'``
+-			      
+-   ``mean`` |float|           mean value
+-   ``stdv`` |float|           standard deviation
+-   ``startPoint`` |float|     starting point of the distribution
+-   ``params`` |listi|         a list of parameter tags
+-   ========================   ===========================================================================
++   Create a random variable with a user specified distribution. The distribution is
++   defined either by its mean and standard deviation or directly by its parameters.
++
++   ======================   ============================================================
++   ``tag`` |int|            random variable tag (tags do not have to be sequential)
++   ``dist`` |str|           random variable distribution:
++
++                            * ``'normal'``
++                            * ``'lognormal'``
++                            * ``'gamma'``
++                            * ``'shiftedExponential'``
++                            * ``'shiftedRayleigh'``
++                            * ``'exponential'``
++                            * ``'rayleigh'``
++                            * ``'uniform'``
++                            * ``'beta'``
++                            * ``'type1LargestValue'``
++                            * ``'type1SmallestValue'``
++                            * ``'type2LargestValue'``
++                            * ``'type3SmallestValue'``
++                            * ``'chiSquare'``
++                            * ``'gumbel'``
++                            * ``'weibull'``
++                            * ``'laplace'``
++                            * ``'pareto'``
++                            * ``'python'``
++   ``mean`` |float|         mean value (default 0.0). Ignored when ``'-parameters'`` is given
++   ``stdv`` |float|         standard deviation (default 1.0). Ignored when ``'-parameters'`` is given
++   ``startPoint`` |float|   starting point of the design-point search (default: the mean value of the distribution)
++   ``params`` |listf|       the distribution parameters, in the order listed in the table below. Use these instead of ``mean`` and ``stdv``
++   ======================   ============================================================
++
++   The order of the values passed after ``'-parameters'`` for each distribution is:
++
++   ========================   ============================================================
++   ``'normal'``               ``mu, sigma``
++   ``'lognormal'``            ``lambda, zeta`` (mean and standard deviation of ln X)
++   ``'gamma'``                ``k, lambda``
++   ``'shiftedExponential'``   ``lambda, x0``
++   ``'shiftedRayleigh'``      ``u, x0``
++   ``'exponential'``          ``lambda``
++   ``'rayleigh'``             ``u``. Cannot be created from ``mean``/``stdv``
++   ``'uniform'``              ``a, b`` (lower and upper bounds)
++   ``'beta'``                 ``a, b, q, r``. Cannot be created from ``mean``/``stdv``
++   ``'type1LargestValue'``    ``u, alpha``
++   ``'type1SmallestValue'``   ``u, alpha``
++   ``'type2LargestValue'``    ``u, k``
++   ``'type3SmallestValue'``   ``epsilon, u, k``. Cannot be created from ``mean``/``stdv``
++   ``'chiSquare'``            ``nu``
++   ``'gumbel'``               ``u, alpha`` (same distribution as ``'type1LargestValue'``)
++   ``'weibull'``              ``u, k``
++   ``'laplace'``              ``alpha, beta``
++   ``'pareto'``               ``k, u``. Cannot be created from ``mean``/``stdv``
++   ========================   ============================================================
++
++   .. note::
++
++      The distributions ``'rayleigh'``, ``'beta'``, ``'type3SmallestValue'`` and
++      ``'pareto'`` can only be defined with ``'-parameters'``. For all other
++      distributions the parameters are computed from ``'-mean'`` and ``'-stdv'``. For
++      ``'exponential'`` (``lambda = 1/mean``) and ``'chiSquare'`` (``nu = mean``) only
++      ``'-mean'`` is used and ``'-stdv'`` is ignored.
++
++   **User-defined distribution (python).** ``randomVariable(tag, 'python', '-file', module, '-function', func, '-mean', a, '-stdv', b)`` imports the Python module named ``module`` and calls ``func(opcode, x, a, b)`` whenever the distribution is queried, where ``a`` and ``b`` are the two values passed with ``'-mean'`` and ``'-stdv'``. The ``opcode`` is 1 for the PDF at ``x``, 2 for the CDF at ``x``, 3 for the inverse CDF at probability ``x``, 4 for the mean and 5 for the standard deviation; the function must return a float.
++
++.. note::
++
++   A random variable influences a structural analysis only after it is mapped to a
++   parameter with ``parameter(paramTag, 'randomVariable', rvTag, ...)``. In OpenSeesPy
++   every random variable must be mapped to a parameter before a FORM/SORM/FOSM analysis
++   is run.
++
++Examples
++--------
++
++Lognormal and Gumbel random variables defined by mean and standard deviation, a beta
++distribution defined by its four parameters, and a normal variable with a starting point
++away from its mean:
++
++.. code-block:: python
++
++   ops.randomVariable(1, 'lognormal', '-mean', 10.0, '-stdv', 2.0)
++   ops.randomVariable(2, 'gumbel', '-mean', 20.0, '-stdv', 5.0)
++   ops.randomVariable(3, 'beta', '-parameters', 0.0, 1.0, 2.0, 3.0)   # a, b, q, r
++   ops.randomVariable(4, 'normal', '-mean', 50.0, '-stdv', 5.0, '-startPoint', 40.0)
++
++The same lognormal variable defined with its distribution parameters ``lambda`` and
++``zeta``:
++
++.. code-block:: python
++
++   import math
++   zeta = math.sqrt(math.log(1 + (2.0/10.0)**2))
++   lam = math.log(10.0) - 0.5*zeta**2
++   ops.randomVariable(5, 'lognormal', '-parameters', lam, zeta)
+diff --git a/src/reliabilityConvergenceCheck.rst b/src/reliabilityConvergenceCheck.rst
+new file mode 100644
+index 0000000..7d662bc
+--- /dev/null
++++ b/src/reliabilityConvergenceCheck.rst
+@@ -0,0 +1,34 @@
++.. include:: sub.txt
++
++=====================================
++ reliabilityConvergenceCheck command
++=====================================
++
++.. function:: reliabilityConvergenceCheck(type, '-e1', e1, '-e2', e2, '-scaleValue', scaleValue, '-print', flag)
++
++   Define the convergence criteria of the design-point search.
++
++   ======================   =============================================================
++   ``type`` |str|           convergence check:
++
++                            * ``'Standard'``  both criteria must be satisfied
++                            * ``'OptimalityCondition'``  optimality-condition based check
++   ``e1`` |float|           tolerance on the limit-state function value, scaled by ``scaleValue`` (default 1e-3)
++   ``e2`` |float|           tolerance on the distance from the design point to the line through the origin along the gradient, i.e. on the collinearity of the gradient vector and the vector of standard normal variables (default 1e-3)
++   ``scaleValue`` |float|   value used to scale the limit-state function value. With the default 0.0 the scale is set by the analysis (the value at the starting point)
++   ``flag`` |int|           print flag (default 1). Use 0 to suppress the convergence output of each step
++   ======================   =============================================================
++
++.. note::
++
++   The check writes a log of every step to the file ``ConvergenceCheckLog.txt`` in the
++   working directory.
++
++Examples
++--------
++
++Example:
++
++.. code-block:: python
++
++   ops.reliabilityConvergenceCheck('Standard', '-e1', 1e-3, '-e2', 1e-3, '-print', 1)
+diff --git a/src/reliabilitycmds.rst b/src/reliabilitycmds.rst
+index 07da093..962be89 100644
+--- a/src/reliabilitycmds.rst
++++ b/src/reliabilitycmds.rst
+@@ -4,15 +4,127 @@
+  Reliability Commands
+ ======================
+ 
+-These commands are for reliability analysis in OpenSees.
++These commands are for reliability analysis in OpenSees. They estimate the probability that a limit-state function
++:math:`g` is negative or zero (failure) when the model values (loads, material properties, geometry) are random.
+ 
++Typical sequence of a finite element reliability analysis (FORM):
++
++#. build the finite element model and define the analysis (``analysis``, ``integrator`` ...)
++#. define the random variables (:doc:`randomVariable`), their correlation (:doc:`correlate`) and the
++   :doc:`probabilityTransformation`
++#. connect each random variable with a value in the model by a :doc:`parameter` (``parameter(tag, 'randomVariable', rvTag, ...)``)
++#. define the limit-state functions (:doc:`performanceFunction`, optionally :doc:`gradPerformanceFunction`)
++#. choose how the response gradients are obtained: ``sensitivityAlgorithm`` for DDM, see :doc:`senscmds`
++#. define :doc:`functionEvaluator` (it runs the analysis) and :doc:`gradientEvaluator`
++#. define the design point search: :doc:`startPoint`, :doc:`stepSizeRule`, :doc:`searchDirection`,
++   :doc:`reliabilityConvergenceCheck` and :doc:`findDesignPoint`
++#. run :doc:`runFORMAnalysis` and read the :doc:`reliabilityresults`
++
++The commands are used in the examples of :doc:`reliabilityex`. The commands have to be issued in the order above where an
++entry needs another one that must already exist (the warnings on the pages say which). ``wipeReliability`` deletes all of the
++reliability objects, which is useful before a model is built again in the same Python session.
++
++.. note::
++
++   The Tcl command ``runMonteCarloAnalysis`` is not available in OpenSeesPy. Sampling is available with
++   :doc:`runImportanceSamplingAnalysis`. The random variable queries are ``getMean``, ``getStdv``, ``getPDF``,
++   ``getCDF`` and ``getInverseCDF``.
++
++Random variables and probability transformation
++-----------------------------------------------
+ 
+ #. :doc:`randomVariable`
++#. :doc:`correlate`
++#. :doc:`probabilityTransformation`
++#. :doc:`transformUtoX`
++#. :doc:`getRVTags`
++#. :doc:`getRVParamTag`
++#. :doc:`getRVValue`
++#. :doc:`getMean`
++#. :doc:`getStdv`
++#. :doc:`getPDF`
++#. :doc:`getCDF`
++#. :doc:`getInverseCDF`
++
++Limit-state functions and evaluators
++------------------------------------
++
++#. :doc:`performanceFunction`
++#. :doc:`gradPerformanceFunction`
++#. :doc:`getLSFTags`
++#. :doc:`functionEvaluator`
++#. :doc:`gradientEvaluator`
++
++Design point search
++-------------------
+ 
++#. :doc:`startPoint`
++#. :doc:`stepSizeRule`
++#. :doc:`searchDirection`
++#. :doc:`meritFunctionCheck`
++#. :doc:`rootFinding`
++#. :doc:`reliabilityConvergenceCheck`
++#. :doc:`findDesignPoint`
++#. :doc:`findCurvatures`
++
++Analyses
++--------
++
++#. :doc:`runFOSMAnalysis`
++#. :doc:`runFORMAnalysis`
++#. :doc:`runSORMAnalysis`
++#. :doc:`runImportanceSamplingAnalysis`
++#. :doc:`randomNumberGenerator`
++#. :doc:`reliabilityresults`
++
++Random processes (stochastic ground motion)
++-------------------------------------------
++
++#. :doc:`filter`
++#. :doc:`spectrum`
++#. :doc:`modulatingFunction`
++
++Utilities
++---------
++
++#. :doc:`wipeReliability`
+ 
+ .. toctree::
+    :maxdepth: 1
+    :hidden:
+ 
+    randomVariable
+-
++   correlate
++   probabilityTransformation
++   transformUtoX
++   getRVTags
++   getRVParamTag
++   getRVValue
++   getMean
++   getStdv
++   getPDF
++   getCDF
++   getInverseCDF
++   performanceFunction
++   gradPerformanceFunction
++   getLSFTags
++   functionEvaluator
++   gradientEvaluator
++   startPoint
++   stepSizeRule
++   searchDirection
++   meritFunctionCheck
++   rootFinding
++   reliabilityConvergenceCheck
++   findDesignPoint
++   findCurvatures
++   runFOSMAnalysis
++   runFORMAnalysis
++   runSORMAnalysis
++   runImportanceSamplingAnalysis
++   randomNumberGenerator
++   reliabilityresults
++   filter
++   spectrum
++   modulatingFunction
++   wipeReliability
+diff --git a/src/reliabilityex.rst b/src/reliabilityex.rst
+new file mode 100644
+index 0000000..a201a11
+--- /dev/null
++++ b/src/reliabilityex.rst
+@@ -0,0 +1,21 @@
++.. include:: sub.txt
++
++======================
++ Reliability Examples
++======================
++
++The examples use the commands of :doc:`reliabilitycmds`. They are adapted from the examples of the OpenSees repository (``EXAMPLES/Reliability``) and extended with notes. Please see the notes in the header of each script for the results that were used to check them.
++
++#. :doc:`ReliabilityToyFORM`
++#. :doc:`ReliabilityBarFOSM`
++#. :doc:`ReliabilityTrussFORM`
++#. :doc:`ReliabilityPortalFrameFORM`
++
++.. toctree::
++   :maxdepth: 1
++   :hidden:
++
++   ReliabilityToyFORM
++   ReliabilityBarFOSM
++   ReliabilityTrussFORM
++   ReliabilityPortalFrameFORM
+diff --git a/src/reliabilityresults.rst b/src/reliabilityresults.rst
+new file mode 100644
+index 0000000..4b8d2f3
+--- /dev/null
++++ b/src/reliabilityresults.rst
+@@ -0,0 +1,47 @@
++.. include:: sub.txt
++
++=============================
++ Reliability analysis results
++=============================
++
++The reliability analyses write a text file and, for FORM and SORM, also store their main results in Python
++dictionaries of the ``openseespy.opensees`` module. The dictionaries are created by the analysis and can be read
++afterwards like any other module attribute, e.g. ``ops.betaFORM[1]``. They are filled by the commands
++:doc:`runFORMAnalysis` and :doc:`runSORMAnalysis`. The FOSM and importance sampling analyses only write the output file.
++
++``lsfTag`` is the tag of the limit-state function (see :doc:`performanceFunction`) and ``rvTag`` is the tag of the random
++variable (see :doc:`randomVariable`).
++
++===================================   ============================================================================================
++Dictionary                            Content
++===================================   ============================================================================================
++``betaFORM[lsfTag]``                  reliability index :math:`\beta` of the first order reliability method
++``pfFORM[lsfTag]``                    first order probability of failure :math:`\Phi(-\beta)`
++``designPointXFORM[lsfTag, rvTag]``   design point :math:`x^*` in the original space
++``designPointUFORM[lsfTag, rvTag]``   design point :math:`u^*` in the standard normal space
++``alphaFORM[lsfTag, rvTag]``          direction cosines (importance measure) :math:`\alpha` of the random variables
++``gammaFORM[lsfTag, rvTag]``          importance vector :math:`\gamma`, which accounts for the correlation of the random variables
++``curvatureFORM[lsfTag]``             first principal curvature of the limit-state surface at the design point
++``betaSORM[lsfTag]``                  generalized reliability index of the second order reliability method (Breitung)
++``pfSORM[lsfTag]``                    second order probability of failure (Breitung)
++===================================   ============================================================================================
++
++Notes
++-----
++
++#. The dictionaries ``betaFORM``, ``pfFORM``, ``curvatureFORM``, ``betaSORM`` and ``pfSORM`` use the limit-state function tag as the key.
++   The dictionaries ``designPointXFORM``, ``designPointUFORM``, ``alphaFORM`` and ``gammaFORM`` use the tuple ``(lsfTag, rvTag)`` as key.
++#. The limit-state functions and the random variables can be listed with :doc:`getLSFTags` and :doc:`getRVTags`.
++#. The dictionaries are created and filled by the analysis, so they exist only after ``runFORMAnalysis`` or ``runSORMAnalysis`` has been run.
++
++Example
++-------
++
++.. code-block:: python
++
++   ops.runFORMAnalysis('form.out')
++   for lsf in ops.getLSFTags():
++       print(f'beta = {ops.betaFORM[lsf]:.4f}, pf = {ops.pfFORM[lsf]:.3e}')
++       for rv in ops.getRVTags():
++           print(f'   RV {rv}: x* = {ops.designPointXFORM[lsf, rv]:.4f}, '
++                 f'alpha = {ops.alphaFORM[lsf, rv]:.4f}, gamma = {ops.gammaFORM[lsf, rv]:.4f}')
+diff --git a/src/rootFinding.rst b/src/rootFinding.rst
+new file mode 100644
+index 0000000..d8d9f3a
+--- /dev/null
++++ b/src/rootFinding.rst
+@@ -0,0 +1,29 @@
++.. include:: sub.txt
++
++=====================
++ rootFinding command
++=====================
++
++.. function:: rootFinding(type, '-maxIter', maxIter, '-tol', tol, '-maxStepLength', maxStepLength)
++
++   Define the root-finding algorithm, which is used by the ``'GradientProjection'``
++   search direction and by the ``'Armijo'`` step-size rule to bring points back to the
++   limit-state surface. The function evaluator must be defined first.
++
++   =========================   ============================================================
++   ``type`` |str|              root-finding algorithm:
++
++                               * ``'Secant'``  secant method
++   ``maxIter`` |int|           maximum number of iterations (default 50)
++   ``tol`` |float|             tolerance (default 1e-3)
++   ``maxStepLength`` |float|   maximum step length (default 1.0)
++   =========================   ============================================================
++
++Examples
++--------
++
++Example:
++
++.. code-block:: python
++
++   ops.rootFinding('Secant', '-maxIter', 50, '-tol', 1e-3)
+diff --git a/src/runFORMAnalysis.rst b/src/runFORMAnalysis.rst
+new file mode 100644
+index 0000000..cc76825
+--- /dev/null
++++ b/src/runFORMAnalysis.rst
+@@ -0,0 +1,58 @@
++.. include:: sub.txt
++
++=========================
++ runFORMAnalysis command
++=========================
++
++.. function:: runFORMAnalysis(filename, '-relSens', flag)
++
++   Run a first-order reliability method (FORM) analysis: find the design point of every
++   limit-state function with the algorithm defined by ``findDesignPoint`` and compute
++   the reliability index and the first-order probability of failure.
++
++   ==================   ============================================================
++   ``filename`` |str|   name of the output file
++   ``flag`` |int|       with ``'-relSens', 1`` the sensitivity of the reliability index with respect to the mean and the standard deviation of the random variables is also computed and written to the file (columns ``delta`` and ``eta``)
++   ==================   ============================================================
++
++   The output file has one block for each limit-state function. It reports the value of the limit-state function at the start point and at the end point, the number of steps, the number of limit-state function evaluations, the reliability index ``beta`` and the first-order probability of failure ``pf1``. A table lists, for each random variable, the design point in the original space ``x*`` and in the standard normal space ``u*``, the gradient direction cosines ``alpha`` and the importance vector ``gamma``, which accounts for correlation.
++
++.. note::
++
++   The results are also available in Python dictionaries, see :doc:`reliabilityresults`:
++   ``ops.betaFORM[lsfTag]``, ``ops.pfFORM[lsfTag]``, ``ops.designPointXFORM[lsfTag,
++   rvTag]``, ``ops.designPointUFORM[lsfTag, rvTag]``, ``ops.alphaFORM[lsfTag, rvTag]``
++   and ``ops.gammaFORM[lsfTag, rvTag]``.
++
++.. note::
++
++   Needed before the analysis: ``randomVariable``, ``parameter`` for each random
++   variable, ``performanceFunction``, ``functionEvaluator``, ``gradientEvaluator``,
++   ``startPoint``, ``stepSizeRule``, ``searchDirection``,
++   ``reliabilityConvergenceCheck`` and ``findDesignPoint``.
++
++Examples
++--------
++
++Complete FORM analysis of ``g = X1^2 - 2*X2`` with correlated lognormal and Gumbel
++random variables; see also :doc:`ReliabilityToyFORM`:
++
++.. code-block:: python
++
++   ops.wipe(); ops.wipeReliability()
++   ops.randomVariable(1, 'lognormal', '-mean', 10.0, '-stdv', 2.0)
++   ops.randomVariable(2, 'gumbel', '-mean', 20.0, '-stdv', 5.0)
++   ops.correlate(1, 2, 0.5)
++   ops.probabilityTransformation('Nataf')
++   ops.parameter(1, 'randomVariable', 1)
++   ops.parameter(2, 'randomVariable', 2)
++   ops.performanceFunction(1, 'par[1]**2 - 2*par[2]')
++   ops.functionEvaluator('Python')
++   ops.gradientEvaluator('FiniteDifference')
++   ops.startPoint('Mean')
++   ops.stepSizeRule('Fixed')
++   ops.searchDirection('iHLRF')
++   ops.reliabilityConvergenceCheck('Standard', '-e1', 1e-3, '-e2', 1e-3, '-print', 1)
++   ops.findDesignPoint('StepSearch', '-maxNumIter', 10)
++   ops.runFORMAnalysis('toy.out')
++   print(ops.betaFORM[1], ops.pfFORM[1])
+diff --git a/src/runFOSMAnalysis.rst b/src/runFOSMAnalysis.rst
+new file mode 100644
+index 0000000..66e43a9
+--- /dev/null
++++ b/src/runFOSMAnalysis.rst
+@@ -0,0 +1,23 @@
++.. include:: sub.txt
++
++=========================
++ runFOSMAnalysis command
++=========================
++
++.. function:: runFOSMAnalysis(filename)
++
++   Run a first-order second-moment (FOSM) analysis. The function evaluator and the
++   gradient evaluator must be defined first.
++
++   ==================   ============================================================
++   ``filename`` |str|   name of the output file
++   ==================   ============================================================
++
++Examples
++--------
++
++Example:
++
++.. code-block:: python
++
++   ops.runFOSMAnalysis('fosm.out')
+diff --git a/src/runImportanceSamplingAnalysis.rst b/src/runImportanceSamplingAnalysis.rst
+new file mode 100644
+index 0000000..bda90ed
+--- /dev/null
++++ b/src/runImportanceSamplingAnalysis.rst
+@@ -0,0 +1,49 @@
++.. include:: sub.txt
++
++=======================================
++ runImportanceSamplingAnalysis command
++=======================================
++
++.. function:: runImportanceSamplingAnalysis(filename, '-type', type, '-variance', variance, '-maxNum', maxNum, '-targetCOV', cov, '-print', flag)
++
++   Run an importance sampling simulation. The samples are drawn around the start values
++   of the random variables (see ``startPoint`` and the ``'-startPoint'`` option of
++   ``randomVariable``). For the best efficiency the start values should be the design
++   point of a FORM analysis, which can be given with ``startPoint('-file', filename)``
++   (a file with one value per random variable, in the order of definition; the design
++   point is available in ``designPointXFORM``). The function evaluator must be defined
++   first.
++
++   ====================   ==============================================================================================================================================
++   ``filename`` |str|     name of the output file
++   ``type`` |str|         type of analysis (default ``'failureProbability'``):
++
++                          * ``'failureProbability'``  estimate of the probability of failure
++                          * ``'outCrossingFailureProbability'``  out-crossing failure probability
++                          * ``'responseStatistics'``  statistics of the limit-state function. Sampling is then around the mean values, with ``'-variance'`` fixed to 1.0
++                          * ``'saveGvalues'``  save the limit-state function values of all samples (``'-variance'`` must be 1.0)
++   ``variance`` |float|   variance of the sampling density (default 1.0)
++   ``maxNum`` |int|       maximum number of simulations (default 1000)
++   ``cov`` |float|        target coefficient of variation of the estimated probability of failure; the simulation stops when it is reached (default 0.05)
++   ``flag`` |int|         print flag (default 0)
++   ====================   ==============================================================================================================================================
++
++.. note::
++
++   If no probability transformation or random number generator is defined,
++   ``'AllIndependent'`` and ``'CStdLib'`` are created. Define
++   ``probabilityTransformation('Nataf')`` first for correlated random variables.
++
++.. note::
++
++   The output file reports the reliability index, the estimated probability of failure,
++   the number of simulations and the coefficient of variation of the estimate.
++
++Examples
++--------
++
++Example:
++
++.. code-block:: python
++
++   ops.runImportanceSamplingAnalysis('is.out', '-type', 'failureProbability', '-variance', 1.0, '-maxNum', 50000, '-targetCOV', 0.02)
+diff --git a/src/runSORMAnalysis.rst b/src/runSORMAnalysis.rst
+new file mode 100644
+index 0000000..77176e9
+--- /dev/null
++++ b/src/runSORMAnalysis.rst
+@@ -0,0 +1,33 @@
++.. include:: sub.txt
++
++=========================
++ runSORMAnalysis command
++=========================
++
++.. function:: runSORMAnalysis(filename)
++
++   Run a second-order reliability method (SORM) analysis, which corrects the FORM
++   probability of failure for the curvature of the limit-state surface (Breitung's
++   formula). ``runFORMAnalysis`` and ``findCurvatures`` must be called before this
++   command.
++
++   ==================   ============================================================
++   ``filename`` |str|   name of the output file
++   ==================   ============================================================
++
++.. note::
++
++   The results are available in the dictionaries ``ops.betaSORM[lsfTag]`` and
++   ``ops.pfSORM[lsfTag]``, see :doc:`reliabilityresults`.
++
++Examples
++--------
++
++Example:
++
++.. code-block:: python
++
++   ops.runFORMAnalysis('form.out')
++   ops.findCurvatures('firstPrincipal')
++   ops.runSORMAnalysis('sorm.out')
++   print(ops.betaSORM[1], ops.pfSORM[1])
+diff --git a/src/searchDirection.rst b/src/searchDirection.rst
+new file mode 100644
+index 0000000..35ab5fb
+--- /dev/null
++++ b/src/searchDirection.rst
+@@ -0,0 +1,38 @@
++.. include:: sub.txt
++
++=========================
++ searchDirection command
++=========================
++
++.. function:: searchDirection(type, ...)
++
++   Define the algorithm that finds the search direction in the design-point search.
++
++   ==============   =========================================================================================================================================================================================================================================
++   ``type`` |str|   search direction:
++
++                    * ``'iHLRF'``  the HL-RF search direction; with a ``'Fixed'`` step size of 1.0 it is the original HL-RF iteration and with an ``'Armijo'`` step size rule and an ``'AdkZhang'`` merit function it is the improved HL-RF (iHLRF) algorithm
++                    * ``'PolakHe'``  Polak-He algorithm. Optional ``'-gamma', gamma`` and ``'-delta', delta`` (both default 1.0)
++                    * ``'GradientProjection'``  gradient projection algorithm. Requires that ``stepSizeRule``, ``functionEvaluator`` and ``rootFinding`` are already defined
++                    * ``'SQP'``  sequential quadratic programming. Optional ``'-c_bar', c_bar`` (default 200.0) and ``'-e_bar', e_bar`` (default 0.5)
++   ==============   =========================================================================================================================================================================================================================================
++
++.. note::
++
++   The ``'PolakHe'`` and ``'SQP'`` objects also serve as merit functions, see
++   ``meritFunctionCheck``.
++
++Examples
++--------
++
++Example:
++
++.. code-block:: python
++
++   ops.searchDirection('iHLRF')
++
++Example:
++
++.. code-block:: python
++
++   ops.searchDirection('SQP', '-c_bar', 200.0, '-e_bar', 0.5)
+diff --git a/src/senscmds.rst b/src/senscmds.rst
+index d04f144..651da0b 100644
+--- a/src/senscmds.rst
++++ b/src/senscmds.rst
+@@ -4,7 +4,23 @@
+  Sensitivity Commands
+ ======================
+ 
+-These commands are for sensitivity analysis in OpenSees.
++These commands are for sensitivity analysis in OpenSees: the response sensitivities are computed by the direct
++differentiation method (DDM). A parameter (:doc:`parameter`) identifies each value of the model whose influence on the response is wanted.
++The sensitivities are then computed during the analysis (:doc:`sensitivityAlgorithm`) and read with the ``sens...`` commands.
++
++Typical sequence:
++
++#. build the model and define the analysis with a sensitivity-capable integrator (e.g. ``LoadControl``, ``DisplacementControl``, ``Newmark``)
++#. define the parameters (:doc:`parameter`, :doc:`addToParameter`)
++#. activate the computation with :doc:`sensitivityAlgorithm`
++#. ``analyze``, then (with ``'-computeByCommand'``) :doc:`computeGradients`
++#. read :doc:`sensNodeDisp`, :doc:`sensNodeVel`, :doc:`sensNodeAccel`, :doc:`sensLambda`, :doc:`sensSectionForce` or :doc:`sensNodePressure`
++
++The sensitivities are also the gradients that are needed by the reliability analysis, see :doc:`reliabilitycmds`.
++The examples are listed in :doc:`sensitivityex`.
++
++Parameters
++----------
+ 
+ #. :doc:`parameter`
+ #. :doc:`addToParameter`
+@@ -12,8 +28,16 @@ These commands are for sensitivity analysis in OpenSees.
+ #. :doc:`setParameter`
+ #. :doc:`getParamTags`
+ #. :doc:`getParamValue`
+-#. :doc:`computeGradients`
++
++Computing the sensitivities
++---------------------------
++
+ #. :doc:`sensitivityAlgorithm`
++#. :doc:`computeGradients`
++
++Reading the sensitivities
++-------------------------
++
+ #. :doc:`sensNodeDisp`
+ #. :doc:`sensNodeVel`
+ #. :doc:`sensNodeAccel`
+@@ -21,7 +45,6 @@ These commands are for sensitivity analysis in OpenSees.
+ #. :doc:`sensSectionForce`
+ #. :doc:`sensNodePressure`
+ 
+-
+ .. toctree::
+    :maxdepth: 1
+    :hidden:
+@@ -32,12 +55,11 @@ These commands are for sensitivity analysis in OpenSees.
+    setParameter
+    getParamTags
+    getParamValue
+-   computeGradients
+    sensitivityAlgorithm
++   computeGradients
+    sensNodeDisp
+    sensNodeVel
+    sensNodeAccel
+    sensLambda
+    sensSectionForce
+    sensNodePressure
+-
+diff --git a/src/sensitivityAlgorithm.rst b/src/sensitivityAlgorithm.rst
+index b40f53a..a0cca34 100644
+--- a/src/sensitivityAlgorithm.rst
++++ b/src/sensitivityAlgorithm.rst
+@@ -6,15 +6,43 @@
+ 
+ .. function:: sensitivityAlgorithm(type)
+ 
+-   This command is used to create a sensitivity algorithm.
++   Activate the DDM response sensitivity computation and select when it is carried out.
++   The analysis integrator (``integrator``) has to be defined before this command,
++   because the integrator performs the sensitivity computation, and the parameters
++   (``parameter``) have to be defined before the analysis is run.
+ 
+-   ========================   =============================================================
+-   ``type`` |str|             the type of the sensitivity algorithm,
+-   
+-                              * ``'-computeAtEachStep'``  automatically compute
+-				at the end of each step
+-			      * ``'-compuateByCommand'``  compute by
+-				calling ``computeGradients``.
+-   ========================   =============================================================
++   ==============   =================================================================
++   ``type`` |str|   when the sensitivities are computed:
+ 
++                    * ``'-computeAtEachStep'``  automatically at the end of each step
++                    * ``'-computeByCommand'``  by calling ``computeGradients``
++   ==============   =================================================================
+ 
++.. note::
++
++   Integrators that implement the sensitivity computation include ``LoadControl``,
++   ``DisplacementControl``, ``MinUnbalDispNorm``, ``ArcLength``, ``Newmark`` and
++   ``HarmonicSteadyState``. With any other integrator the command is accepted, but no
++   sensitivities are computed. Elements and materials must also implement the
++   sensitivity methods; see the change log for the ones added recently (``Steel01``
++   isotropic hardening, ``Concrete02``, ``ElasticBeamColumn`` ...).
++
++.. note::
++
++   The command needs an argument. Older documents spelled the second option
++   ``'-compuateByCommand'``; the correct spelling is ``'-computeByCommand'``.
++
++Examples
++--------
++
++Example:
++
++.. code-block:: python
++
++   ops.analysis('Static')
++   ops.integrator('LoadControl', 1.0)
++   ops.sensitivityAlgorithm('-computeAtEachStep')
++
++.. seealso::
++
++   :doc:`computeGradients`, :doc:`parameter`, :doc:`sensitivityex`
+diff --git a/src/sensitivityex.rst b/src/sensitivityex.rst
+index 6a05c42..b61ad7a 100644
+--- a/src/sensitivityex.rst
++++ b/src/sensitivityex.rst
+@@ -1,8 +1,12 @@
+-=====================
++.. include:: sub.txt
++
++======================
+  Sensitivity Examples
+-=====================
++======================
+ 
++The examples use the commands of :doc:`senscmds`. The first one checks the DDM against exact and finite difference derivatives; the next ones are response sensitivity analyses of a cantilever and of a steel frame.
+ 
++#. :doc:`SensitivityTrussDDM`
+ #. :doc:`CantileverSensitivity2D_v1`
+ #. :doc:`SteelFrameSensitivity2D_v1`
+ 
+@@ -10,5 +14,6 @@
+    :maxdepth: 1
+    :hidden:
+ 
++   SensitivityTrussDDM
+    CantileverSensitivity2D_v1
+    SteelFrameSensitivity2D_v1
+diff --git a/src/setParameter.rst b/src/setParameter.rst
+index 607d03e..faf6000 100644
+--- a/src/setParameter.rst
++++ b/src/setParameter.rst
+@@ -4,17 +4,39 @@
+  setParameter command
+ ======================
+ 
+-.. function:: setParameter('-val', newValue, <'-ele', *eleTags>, <'-eleRange', start, end>, <*args>)
++.. function:: setParameter('-val', newValue, '-ele', *eleTags, *args)
+ 
+-   set value for an element parameter
++.. function:: setParameter('-val', newValue, '-eleRange', start, end, *args)
+ 
+-   ==============================   ===========================================================================
+-   ``newValue`` |float|             the updated value to which the parameter needs to be set.
+-   ``eleTags`` |listi|              a list of element tags
+-   ``start`` |int|                  start element tag 
+-   ``end`` |int|                    end element tag 
+-   ``args`` |lists|                 a list of strings for the element parameter
+-   ==============================   ===========================================================================
++   Set a value of the elements, without creating a parameter. The new value is assigned
++   to the property identified by ``args`` in all selected elements.
+ 
++   ====================   ============================================================
++   ``newValue`` |float|   the updated value to which the parameter needs to be set.
++   ``eleTags`` |listi|    a list of element tags. ``'-eles'`` and ``'-element'`` are accepted in place of ``'-ele'``
++   ``start`` |int|        start element tag
++   ``end`` |int|          end element tag
++   ``args`` |lists|       a list of strings for the element parameter, e.g. ``'material', 1, 'E'``
++   ====================   ============================================================
+ 
++One of ``'-ele'`` or ``'-eleRange'`` must follow ``newValue``; otherwise the next
++   argument is discarded.
+ 
++Examples
++--------
++
++Set the elastic modulus of material 1 in elements 1 to 4:
++
++.. code-block:: python
++
++   ops.setParameter('-val', 30000.0, '-ele', 1, 2, 3, 4, 'material', 1, 'E')
++
++Set the yield strength of the steel material in elements 5 to 12:
++
++.. code-block:: python
++
++   ops.setParameter('-val', 50.0, '-eleRange', 5, 12, 'material', 1, 'fy')
++
++.. seealso::
++
++   :doc:`parameter`, :doc:`updateParameter`
+diff --git a/src/spectrum.rst b/src/spectrum.rst
+new file mode 100644
+index 0000000..f438320
+--- /dev/null
++++ b/src/spectrum.rst
+@@ -0,0 +1,29 @@
++.. include:: sub.txt
++
++==================
++ spectrum command
++==================
++
++.. function:: spectrum(tag, type, *args)
++
++   Create a power spectrum for a discretized random process (a stochastic ground motion
++   model).
++
++   ==============   =====================================================================================================================
++   ``tag`` |int|    spectrum tag
++   ``type`` |str|   spectrum type and its arguments:
++
++                    * ``'jonswap'``, ``minFreq, maxFreq, alpha, wp, gamma``  JONSWAP spectrum
++                    * ``'narrowband'``, ``minFreq, maxFreq, amplitude``  constant (narrow band) spectrum
++                    * ``'points'``, ``f1, a1, f2, a2, ...``  spectrum given by pairs of frequency and amplitude, with at least two points
++   ==============   =====================================================================================================================
++
++Examples
++--------
++
++Example:
++
++.. code-block:: python
++
++   ops.spectrum(1, 'narrowband', 0.1, 20.0, 1.0)
++   ops.spectrum(2, 'points', 0.1, 0.0, 1.0, 1.0, 20.0, 0.0)
+diff --git a/src/startPoint.rst b/src/startPoint.rst
+new file mode 100644
+index 0000000..c7ed62b
+--- /dev/null
++++ b/src/startPoint.rst
+@@ -0,0 +1,35 @@
++.. include:: sub.txt
++
++====================
++ startPoint command
++====================
++
++.. function:: startPoint(type)
++
++.. function:: startPoint('-file', filename)
++
++   Define the point in the original space at which the design-point search starts, for
++   all random variables.
++
++   ==================   ==============================================================================
++   ``type`` |str|       starting point:
++
++                        * ``'Mean'``  the mean value of each random variable (usually the best choice)
++                        * ``'Zero'``  zero for each random variable, ``'Origin'`` is a synonym
++   ``filename`` |str|   name of a text file with white-space separated numbers, exactly one starting value for every random variable, in the order in which the random variables were defined
++   ==================   ==============================================================================
++
++.. note::
++
++   A start value for a single random variable can also be defined with the
++   ``'-startPoint'`` option of ``randomVariable``. ``startPoint('Mean')`` overwrites the
++   start values of all random variables.
++
++Examples
++--------
++
++Example:
++
++.. code-block:: python
++
++   ops.startPoint('Mean')
+diff --git a/src/stepSizeRule.rst b/src/stepSizeRule.rst
+new file mode 100644
+index 0000000..8064ad4
+--- /dev/null
++++ b/src/stepSizeRule.rst
+@@ -0,0 +1,36 @@
++.. include:: sub.txt
++
++======================
++ stepSizeRule command
++======================
++
++.. function:: stepSizeRule(type, ...)
++
++   Define how the step size in the design-point search is determined.
++
++   ==============   =============================================================================================================================================================================================================================================================================================================================================================================================================================================================
++   ``type`` |str|   step-size rule:
++
++                    * ``'Fixed'``  constant step size. Optional ``'-stepSize', stepSize`` (default 1.0)
++                    * ``'Armijo'``  Armijo line search. The function evaluator and a merit function (``meritFunctionCheck``) must already be defined. Options: ``'-maxNum', n`` maximum number of step reductions (default 10), ``'-base', base`` (default 0.5), ``'-initial', b0, nShort`` initial step size (default 1.0) and number of short steps (default 2), ``'-sphere', radius, surfaceDistance, evolution`` (defaults 50.0, 0.1, 0.5) and ``'-print', flag`` (default 0)
++   ==============   =============================================================================================================================================================================================================================================================================================================================================================================================================================================================
++
++.. note::
++
++   A ``'Fixed'`` step size is often sufficient. Use ``'Armijo'`` for more complex
++   problems, for which a fixed step may not converge.
++
++Examples
++--------
++
++Example:
++
++.. code-block:: python
++
++   ops.stepSizeRule('Fixed', '-stepSize', 1.0)
++
++Example:
++
++.. code-block:: python
++
++   ops.stepSizeRule('Armijo', '-maxNum', 10, '-base', 0.5)
+diff --git a/src/transformUtoX.rst b/src/transformUtoX.rst
+new file mode 100644
+index 0000000..dea6589
+--- /dev/null
++++ b/src/transformUtoX.rst
+@@ -0,0 +1,43 @@
++.. include:: sub.txt
++
++=======================
++ transformUtoX command
++=======================
++
++.. function:: transformUtoX(*u, *rvTags)
++
++   Transform a realization of independent standard normal random variables to the
++   original random variable space and return the realization of the random variables. A
++   probability transformation must be defined first. This is the basic building block of
++   Monte Carlo simulation.
++
++   ==================   ============================================================
++   ``u`` |listf|        values of the standard normal variables, one for each random variable. By default the order is the order in which the random variables were defined (not necessarily the order of ``getRVTags()``). Pass ``rvTags`` to be explicit
++   ``rvTags`` |listi|   optional list of random variable tags, one for each value of ``u``, that states which random variable each value of ``u`` belongs to
++   ==================   ============================================================
++
++.. note::
++
++   Returns a list of floats, in the same order as the input values.
++
++Examples
++--------
++
++Monte Carlo simulation of the probability that ``g = X1^2 - 2*X2`` is not positive:
++
++.. code-block:: python
++
++   import random
++   ops.randomVariable(1, 'lognormal', '-mean', 10.0, '-stdv', 2.0)
++   ops.randomVariable(2, 'gumbel', '-mean', 20.0, '-stdv', 5.0)
++   ops.correlate(1, 2, 0.5)
++   ops.probabilityTransformation('Nataf')
++
++   nrv = len(ops.getRVTags())
++   nfail, ntrials = 0, 100000
++   for i in range(ntrials):
++       u = [random.gauss(0.0, 1.0) for _ in range(nrv)]
++       x = ops.transformUtoX(*u, 1, 2)
++       if x[0]**2 - 2*x[1] <= 0.0:
++           nfail += 1
++   print(nfail/ntrials)
+diff --git a/src/updateParameter.rst b/src/updateParameter.rst
+index 5f1aed2..79125e0 100644
+--- a/src/updateParameter.rst
++++ b/src/updateParameter.rst
+@@ -6,15 +6,37 @@
+ 
+ .. function:: updateParameter(tag, newValue)
+ 
+-   Once the parameters in FE model are defined, their value can be updated.
++   Set the value of a parameter. The new value is passed to every object that is mapped
++   to the parameter. The command returns the parameter tag.
+ 
+-   ==============================   ===========================================================================
+-   ``tag`` |int|                    integer tag identifying the parameter.
+-   ``newValue`` |float|             the updated value to which the parameter needs to be set.
+-   ==============================   ===========================================================================
++   ====================   ============================================================
++   ``tag`` |int|          integer tag identifying the parameter.
++   ``newValue`` |float|   the updated value to which the parameter needs to be set.
++   ====================   ============================================================
+ 
++.. note::
+ 
++   Use this command to change a value without rebuilding the model, e.g. to compute
++   finite difference sensitivities that check the DDM results (see
++   :doc:`sensitivityex`). The new value is written to the mapped objects immediately and is used from the next
++   analysis step on. Use ``reset`` to return the model to its initial state before a new run.
+ 
+ .. note::
+ 
+-   Scott M.H., Haukaas T. (2008). "Software framework for parameter updating and finite element response sensitivity analysis." Journal of Computing in Civil Engineering, 22(5):281-291.
++   Scott M.H., Haukaas T. (2008). "Software framework for parameter updating and finite
++   element response sensitivity analysis." Journal of Computing in Civil Engineering,
++   22(5):281-291.
++
++Examples
++--------
++
++Increase the elastic modulus by one percent:
++
++.. code-block:: python
++
++   E0 = ops.getParamValue(1)
++   ops.updateParameter(1, 1.01*E0)
++
++.. seealso::
++
++   :doc:`parameter`, :doc:`getParamValue`, :doc:`setParameter`
+diff --git a/src/wipeReliability.rst b/src/wipeReliability.rst
+new file mode 100644
+index 0000000..0e1da5a
+--- /dev/null
++++ b/src/wipeReliability.rst
+@@ -0,0 +1,29 @@
++.. include:: sub.txt
++
++=========================
++ wipeReliability command
++=========================
++
++.. function:: wipeReliability()
++
++   Remove all reliability objects: random variables, correlations, limit-state
++   functions, the probability transformation, random number generator, convergence
++   check, search direction, merit function, step-size rule, root finding, design-point
++   and curvature algorithms, function and gradient evaluators, and the
++   FOSM/FORM/SORM/importance-sampling analysis objects.
++
++.. note::
++
++   ``wipe()`` removes the structural model, but the reliability objects are cleared by
++   ``wipeReliability()``. Call both before defining a new model and a new reliability
++   problem in the same Python session.
++
++Examples
++--------
++
++Start a new reliability problem from a clean state:
++
++.. code-block:: python
++
++   ops.wipe()
++   ops.wipeReliability()

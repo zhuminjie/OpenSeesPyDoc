@@ -12,6 +12,7 @@
 #. :doc:`parallelexs`
 #. :doc:`plotting`
 #. :doc:`sensitivityex`
+#. :doc:`reliabilityex`
 
 
 
@@ -27,3 +28,4 @@
    parallelexs
    plotting
    sensitivityex
+   reliabilityex
