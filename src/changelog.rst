@@ -6,18 +6,17 @@
 
 * **Unreleased** (changes from 3/19/2026 to 11/28/2026)
 
-  * Add FAM_CS nD material (`#1767 <https://github.com/OpenSees/OpenSees/pull/1767>`__)
-  * Add ``GPCConcreteUnconfined01`` and ``GPCConcreteConfined01`` geopolymer concrete materials (`#1829 <https://github.com/OpenSees/OpenSees/pull/1829>`__)
+  * Add FAM_CS nD material, Tcl interpreter only (`#1767 <https://github.com/OpenSees/OpenSees/pull/1767>`__)
+  * Add ``GPCConcrete01`` geopolymer concrete material with optional confinement (`#1829 <https://github.com/OpenSees/OpenSees/pull/1829>`__)
   * Add ``FrictionSpringDamper`` (`#1804 <https://github.com/OpenSees/OpenSees/pull/1804>`__)
-  * Add MEFI-3D element (`#1772 <https://github.com/OpenSees/OpenSees/pull/1772>`__)
-  * Add SuanPan section integration and warping derivative calculations (the author notes that torsion still has bugs)
+  * Add 3D MEFI element, ``MEFI_3D`` (`#1772 <https://github.com/OpenSees/OpenSees/pull/1772>`__)
   * Add ``CorotationalBattini`` 3D geometric transformation and ``-consistent`` option for 2D and 3D PDelta transformations
   * Add DDM response sensitivity for Steel01 isotropic hardening (`#1820 <https://github.com/OpenSees/OpenSees/pull/1820>`__), Concrete02 and Concrete02IS (`#1841 <https://github.com/OpenSees/OpenSees/pull/1841>`__), and ElasticBeam2d/3d (`#1864 <https://github.com/OpenSees/OpenSees/pull/1864>`__)
   * Add ``-binary`` option to ``printA`` (`#1859 <https://github.com/OpenSees/OpenSees/pull/1859>`__) and optional float32 storage for binary recorders (`#1860 <https://github.com/OpenSees/OpenSees/pull/1860>`__)
   * VTKHDF recorder: add element tags, node tags, force recording and ``-region`` filtering; add ``loadConst`` support for H5DRM (`#1761 <https://github.com/OpenSees/OpenSees/pull/1761>`__)
   * Add ``setTrialStrain`` and ``commitState`` to OpenSeesPy (`#1741 <https://github.com/OpenSees/OpenSees/pull/1741>`__)
   * Add ``-factorOnce`` to Newton algorithms (`#1748 <https://github.com/OpenSees/OpenSees/pull/1748>`__)
-  * Add optional local non-viscous damping (``-lnvd``) to ``ExplicitBathe`` (`#1832 <https://github.com/OpenSees/OpenSees/pull/1832>`__)
+  * Add optional local non-viscous damping (``-lnvd``) to ``ExplicitBathe``, Tcl interpreter only (`#1832 <https://github.com/OpenSees/OpenSees/pull/1832>`__)
   * UMFPACK: add 64-bit index support (`#1737 <https://github.com/OpenSees/OpenSees/pull/1737>`__, `#1744 <https://github.com/OpenSees/OpenSees/pull/1744>`__) and reuse of the numeric factorization (`#1762 <https://github.com/OpenSees/OpenSees/pull/1762>`__)
   * ElasticBeam 2D/3D: add optional ``G`` and ``Av`` for shear deformations (`#1760 <https://github.com/OpenSees/OpenSees/pull/1760>`__, `#1793 <https://github.com/OpenSees/OpenSees/pull/1793>`__) and linearly varying partial distributed load in 3D (`#1755 <https://github.com/OpenSees/OpenSees/pull/1755>`__)
   * MPCO recorder: support ``mixedBeamColumn`` and ``TwoNodeLinkSection`` (`#1721 <https://github.com/OpenSees/OpenSees/pull/1721>`__)
@@ -43,7 +42,7 @@
   * Pre-release 3.8.0.0a1 was uploaded on the same day. This period includes the OpenSees framework updates to 3.7.2 and 3.8.0.
   * Add ASDSteel1D (`#1643 <https://github.com/OpenSees/OpenSees/pull/1643>`__), CreepShrinkageACI209 (`#1656 <https://github.com/OpenSees/OpenSees/pull/1656>`__) and LinearElasticGGmax equivalent linear (`#1667 <https://github.com/OpenSees/OpenSees/pull/1667>`__, `#1671 <https://github.com/OpenSees/OpenSees/pull/1671>`__, `#1683 <https://github.com/OpenSees/OpenSees/pull/1683>`__) materials
   * ASDPlasticMaterial3D: more robust integration and more flow options (`#1689 <https://github.com/OpenSees/OpenSees/pull/1689>`__)
-  * Add ``ExplicitBathe`` and ``ExplicitDifferenceStatic`` integrators (`#1696 <https://github.com/OpenSees/OpenSees/pull/1696>`__) and ``equationConstraint`` (`#1609 <https://github.com/OpenSees/OpenSees/pull/1609>`__)
+  * Add ``ExplicitDifferenceStatic`` and ``ExplicitBathe`` (Tcl interpreter only) integrators (`#1696 <https://github.com/OpenSees/OpenSees/pull/1696>`__) and ``equationConstraint`` (`#1609 <https://github.com/OpenSees/OpenSees/pull/1609>`__)
   * Add PythonSparse interface for linear and eigen solvers (`#1676 <https://github.com/OpenSees/OpenSees/pull/1676>`__, `#1710 <https://github.com/OpenSees/OpenSees/pull/1710>`__) and LAPACK ``dsygvx`` eigen solver (`#1660 <https://github.com/OpenSees/OpenSees/pull/1660>`__); update ITPACK solver (`#1623 <https://github.com/OpenSees/OpenSees/pull/1623>`__)
   * Add VTKHDF recorder (`#1561 <https://github.com/OpenSees/OpenSees/pull/1561>`__, `#1616 <https://github.com/OpenSees/OpenSees/pull/1616>`__) and viscous PML variant (`#1585 <https://github.com/OpenSees/OpenSees/pull/1585>`__)
   * Add distributed moments as ``eleLoad`` for 2D beams (`#1650 <https://github.com/OpenSees/OpenSees/pull/1650>`__) and section integration for MVLEM and SFI-MVLEM (`#1674 <https://github.com/OpenSees/OpenSees/pull/1674>`__)
@@ -115,7 +114,7 @@
 
   * This period includes the OpenSees framework update to 3.6.0.
   * Add MEFI (`#1315 <https://github.com/OpenSees/OpenSees/pull/1315>`__), ModElasticBeam3d (`#1346 <https://github.com/OpenSees/OpenSees/pull/1346>`__), ASDShellT3 (`#1391 <https://github.com/OpenSees/OpenSees/pull/1391>`__), Inno3DPnPJoint (`#1357 <https://github.com/OpenSees/OpenSees/pull/1357>`__), 2D FSI (`#1423 <https://github.com/OpenSees/OpenSees/pull/1423>`__) and 3D warping (`#1373 <https://github.com/OpenSees/OpenSees/pull/1373>`__) elements
-  * Add reinforced concrete membrane models (`#1324 <https://github.com/OpenSees/OpenSees/pull/1324>`__), ContinuumUniaxial (`#1321 <https://github.com/OpenSees/OpenSees/pull/1321>`__), ASDPlasticMaterial (`#1398 <https://github.com/OpenSees/OpenSees/pull/1398>`__), and Parallel3D and InitStrain wrappers (`#1397 <https://github.com/OpenSees/OpenSees/pull/1397>`__)
+  * Add reinforced concrete membrane models (`#1324 <https://github.com/OpenSees/OpenSees/pull/1324>`__), ``Continuum`` uniaxial material (`#1321 <https://github.com/OpenSees/OpenSees/pull/1321>`__), ASDPlasticMaterial (`#1398 <https://github.com/OpenSees/OpenSees/pull/1398>`__), and Parallel3D and InitStrain wrappers (`#1397 <https://github.com/OpenSees/OpenSees/pull/1397>`__)
   * Add drift and envelope drift recorders (`#1312 <https://github.com/OpenSees/OpenSees/pull/1312>`__) and MPAccSeries time series (`#1313 <https://github.com/OpenSees/OpenSees/pull/1313>`__)
   * Python: add damping and ``region -damp`` (`#1322 <https://github.com/OpenSees/OpenSees/pull/1322>`__, `#1326 <https://github.com/OpenSees/OpenSees/pull/1326>`__), ElasticThermal (`#1337 <https://github.com/OpenSees/OpenSees/pull/1337>`__), TriSurfaceLoad (`#1367 <https://github.com/OpenSees/OpenSees/pull/1367>`__) and ``classType`` (`#1402 <https://github.com/OpenSees/OpenSees/pull/1402>`__)
   * ForceBeamColumn3d: add partial uniform and trapezoidal loads (`#1407 <https://github.com/OpenSees/OpenSees/pull/1407>`__, `#1439 <https://github.com/OpenSees/OpenSees/pull/1439>`__)
@@ -151,7 +150,7 @@
 
   * Add TripleFrictionPendulumX (`#1220 <https://github.com/OpenSees/OpenSees/pull/1220>`__) and E-SFI-MVLEM-3D (`#1270 <https://github.com/OpenSees/OpenSees/pull/1270>`__) elements; add and revise PML elements (`#1276 <https://github.com/OpenSees/OpenSees/pull/1276>`__)
   * Add Ratchet (`#1248 <https://github.com/OpenSees/OpenSees/pull/1248>`__) and FRCC (`#1263 <https://github.com/OpenSees/OpenSees/pull/1263>`__) materials, Axial limit curve (`#1260 <https://github.com/OpenSees/OpenSees/pull/1260>`__), and Penalty wrapper to Python (`#1236 <https://github.com/OpenSees/OpenSees/pull/1236>`__)
-  * Add ramp and sigmoid time series (`#1239 <https://github.com/OpenSees/OpenSees/pull/1239>`__) and thermal fiber sections for beams and shells (`#1285 <https://github.com/OpenSees/OpenSees/pull/1285>`__)
+  * Add ``Ramp`` time series with smoothing option (`#1239 <https://github.com/OpenSees/OpenSees/pull/1239>`__) and thermal fiber sections for beams and shells (`#1285 <https://github.com/OpenSees/OpenSees/pull/1285>`__)
   * Python: add ShellDKGQ to ``block2D`` and PlasticDamageConcrete3d (`#1235 <https://github.com/OpenSees/OpenSees/pull/1235>`__), and ASI3D8 element (`#1297 <https://github.com/OpenSees/OpenSees/pull/1297>`__)
   * Add triangular shell elements to ``mesh`` (`#1261 <https://github.com/OpenSees/OpenSees/pull/1261>`__)
   * Add ``basicStiffness`` and ``basicDeformation`` recorder options (`#1294 <https://github.com/OpenSees/OpenSees/pull/1294>`__); ``sdfResponse`` accepts a time series (`#1292 <https://github.com/OpenSees/OpenSees/pull/1292>`__)
